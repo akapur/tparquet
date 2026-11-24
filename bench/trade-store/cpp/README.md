@@ -28,7 +28,7 @@ tpq_query --file F [--format parquet|ipc] [--columns c1,c2,...] [--ticker T]...
 | `--pre-buffer` | Parquet pre-buffering, `on` by default, as `pq.read_table` |
 | `--hole-size-limit`, `--range-size-limit` | given together; they set `arrow::io::CacheOptions` with `lazy=false`, as P2's `pa_coal` reader |
 | `--from-memory` | read the whole file into a buffer first (not timed), then scan an `arrow::io::BufferReader`: the decode-only measurement |
-| `--threads N` | `arrow::SetCpuThreadPoolCapacity(N)`; default 64 |
+| `--threads N` | `arrow::SetCpuThreadPoolCapacity(N)`, N in [1, 2147483647]; default 64 |
 | `--compare-to ORACLE` | run the same query (columns and filter) on ORACLE as well and compare the two tables with `arrow::Table::Equals`, which ignores chunk layout |
 | `--oracle-format` | the format of ORACLE, `ipc` (default) or `parquet` |
 
@@ -43,7 +43,8 @@ Output, one JSON line on stdout:
   as a `pq.read_table` call does. Reading the file into memory for `--from-memory` and the
   oracle query are not timed.
 - `read_bytes` is the change of `read_bytes` in `/proc/self/io` across the query: what the
-  process fetched from storage, 0 when the page cache holds the file.
+  process fetched from storage, 0 when the page cache holds the file. When `/proc/self/io`
+  cannot be read the tool exits 1 rather than print 0.
 - `cpu_threads` and `io_threads` are the capacities of Arrow's CPU and I/O thread pools.
 - With `--compare-to`, the line adds `"equal": true`. On a mismatch the tool prints the first
   differing column and row to stderr, prints no JSON line and exits 1.
@@ -74,4 +75,7 @@ libraries carry their dependencies statically.
 `test_tpq_query.py` builds a 300,000-row table shaped like the trade store, writes it with the
 fork's pyarrow as Parquet (PCODEC on the int64 columns, 65,536-row row groups) and as an Arrow
 IPC oracle. For each query it checks the row count against `pq.read_table`, the equality with
-the oracle, that a corrupted oracle is caught and named, and that a missing `--file` exits 2.
+the oracle, and that a corrupted oracle is caught with the changed column and row named. It
+checks that a missing input exits 1 and that the usage errors (a missing `--file`, a lone limit,
+`--oracle-format` without `--compare-to`, a bad `--pre-buffer` or `--threads`, an unknown flag)
+exit 2.

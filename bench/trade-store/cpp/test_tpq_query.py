@@ -1,20 +1,24 @@
 """tpq_query, the C++ query tool over arrow::dataset, against forked pyarrow: on a table shaped
 like the trade store, written as PCODEC Parquet and as an Arrow IPC oracle, every query returns
-the row count pyarrow gets, equals the oracle, catches a corrupted oracle, and rejects a missing
---file. The binary is $TPQ_QUERY (make -C cpp tpq-query-test sets it)."""
+the row count pyarrow gets, equals the oracle, names the column and row of a corrupted oracle,
+exits 1 on an Arrow error and 2 on a usage error. The binary is $TPQ_QUERY (make -C cpp
+tpq-query-test sets it)."""
 
 from __future__ import annotations
 
 import json
 import os
 import subprocess
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 ROWS = 300_000
 TICKERS = [f"T{i:02d}" for i in range(30)]
@@ -80,9 +84,19 @@ def _write_ipc(table: pa.Table, path: Path) -> None:
 
 
 @pytest.fixture(scope="module")
-def files(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+def table() -> pa.Table:
+    return _table()
+
+
+@pytest.fixture(scope="module")
+def corrupted_row(table: pa.Table) -> int:
+    """The row of the table whose price_e6 the corrupted oracle changes: one of ticker ONE."""
+    return int(pc.index(table["ticker"], ONE).as_py()) + 5
+
+
+@pytest.fixture(scope="module")
+def files(tmp_path_factory: pytest.TempPathFactory, table: pa.Table, corrupted_row: int) -> dict[str, Path]:
     d = tmp_path_factory.mktemp("trades")
-    table = _table()
     parquet = d / "trades.parquet"
     pq.write_table(
         table,
@@ -92,13 +106,9 @@ def files(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     )
     oracle = d / "trades.arrow"
     _write_ipc(table, oracle)
-    # one price_e6 value of ticker ONE changed
-    row = pc.index(table["ticker"], ONE).as_py() + 5
     prices = table["price_e6"].to_numpy().copy()
-    prices[row] += 1
-    corrupt = table.set_column(
-        table.schema.get_field_index("price_e6"), "price_e6", pa.array(prices, pa.int64())
-    )
+    prices[corrupted_row] += 1
+    corrupt = table.set_column(table.schema.get_field_index("price_e6"), "price_e6", pa.array(prices, pa.int64()))
     corrupted = d / "corrupted.arrow"
     _write_ipc(corrupt, corrupted)
     return {"parquet": parquet, "oracle": oracle, "corrupted": corrupted}
@@ -136,30 +146,85 @@ def test_equals_ipc_oracle(
     files: dict[str, Path], name: str, args: list[str], columns: list[str] | None, filters: object
 ) -> None:
     result = _run(
-        ["--file", str(files["parquet"]), *args, "--compare-to", str(files["oracle"]),
-         "--oracle-format", "ipc"]
+        ["--file", str(files["parquet"]), *args, "--compare-to", str(files["oracle"]), "--oracle-format", "ipc"]
     )
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["equal"] is True
 
 
 @pytest.mark.parametrize(("name", "args", "columns", "filters"), CASES, ids=IDS)
-def test_corrupted_oracle_names_the_column(
-    files: dict[str, Path], name: str, args: list[str], columns: list[str] | None, filters: object
+def test_corrupted_oracle_names_the_column_and_row(
+    files: dict[str, Path],
+    corrupted_row: int,
+    name: str,
+    args: list[str],
+    columns: list[str] | None,
+    filters: object,
 ) -> None:
     result = _run(
-        ["--file", str(files["parquet"]), *args, "--compare-to", str(files["corrupted"]),
-         "--oracle-format", "ipc"]
+        ["--file", str(files["parquet"]), *args, "--compare-to", str(files["corrupted"]), "--oracle-format", "ipc"]
     )
     assert result.returncode == 1, result.stderr
-    assert "price_e6" in result.stderr
+    assert result.stdout == ""
+    # the corrupted row's index in this query's result: sequence_number is unique, row * 3 + 11
+    seq = pq.read_table(files["parquet"], columns=["sequence_number"], filters=filters)["sequence_number"]
+    row = int(np.flatnonzero(seq.to_numpy() == corrupted_row * 3 + 11)[0])
+    assert result.stderr.startswith(f"mismatch: column price_e6, row {row}: "), result.stderr
 
 
 @pytest.mark.parametrize(("name", "args", "columns", "filters"), CASES, ids=IDS)
-def test_missing_file_is_a_usage_error(
-    name: str, args: list[str], columns: list[str] | None, filters: object
-) -> None:
+def test_missing_file_is_a_usage_error(name: str, args: list[str], columns: list[str] | None, filters: object) -> None:
     assert _run(args).returncode == 2
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--oracle-format", "ipc"], "--oracle-format needs --compare-to"),
+        (["--hole-size-limit", "4194304"], "--hole-size-limit and --range-size-limit go together"),
+        (["--range-size-limit", "67108864"], "--hole-size-limit and --range-size-limit go together"),
+        (["--pre-buffer", "yes"], "--pre-buffer: on or off"),
+        (["--no-such-flag", "1"], "unknown option: --no-such-flag"),
+        (["--threads", "0"], "--threads: not an integer in [1, 2147483647]"),
+        (["--threads", "2147483648"], "--threads: not an integer in [1, 2147483647]"),
+        (["--threads", "4294967297"], "--threads: not an integer in [1, 2147483647]"),
+        (["--threads"], "--threads: missing value"),
+    ],
+    ids=[
+        "oracle-format-alone",
+        "hole-size-limit-alone",
+        "range-size-limit-alone",
+        "bad-pre-buffer",
+        "unknown-flag",
+        "threads-zero",
+        "threads-over-int",
+        "threads-wraps-to-one",
+        "threads-no-value",
+    ],
+)
+def test_usage_error_exits_two(files: dict[str, Path], args: list[str], message: str) -> None:
+    result = _run(["--file", str(files["parquet"]), *args])
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert result.stdout == ""
+    assert result.stderr.startswith(f"tpq_query: {message}"), result.stderr
+
+
+@pytest.mark.parametrize(
+    "where",
+    ["file", "file-from-memory", "oracle"],
+)
+def test_arrow_error_exits_one(files: dict[str, Path], where: str) -> None:
+    missing = files["parquet"].parent / "no-such-file.parquet"
+    args = {
+        "file": ["--file", str(missing)],
+        "file-from-memory": ["--file", str(missing), "--from-memory"],
+        "oracle": ["--file", str(files["parquet"]), "--compare-to", str(missing), "--oracle-format", "parquet"],
+    }[where]
+    result = _run(args)
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert result.stdout == ""
+    assert result.stderr.startswith("tpq_query: "), result.stderr
+    assert "no-such-file.parquet" in result.stderr
 
 
 def test_help_exits_zero() -> None:

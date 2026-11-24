@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -84,12 +85,13 @@ struct UsageError {
   std::string message;
 };
 
-int64_t ParseInt(std::string_view flag, std::string_view text, int64_t min) {
+int64_t ParseInt(std::string_view flag, std::string_view text, int64_t min,
+                 int64_t max = std::numeric_limits<int64_t>::max()) {
   int64_t value = 0;
   auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-  if (ec != std::errc() || end != text.data() + text.size() || value < min) {
-    throw UsageError{std::string(flag) + ": not an integer >= " + std::to_string(min) + ": " +
-                     std::string(text)};
+  if (ec != std::errc() || end != text.data() + text.size() || value < min || value > max) {
+    throw UsageError{std::string(flag) + ": not an integer in [" + std::to_string(min) + ", " +
+                     std::to_string(max) + "]: " + std::string(text)};
   }
   return value;
 }
@@ -144,7 +146,8 @@ std::optional<Options> ParseArgs(int argc, char** argv) {
     } else if (flag == "--range-size-limit") {
       o.range_size_limit = ParseInt(flag, value, 1);
     } else if (flag == "--threads") {
-      o.threads = static_cast<int>(ParseInt(flag, value, 1));
+      // SetCpuThreadPoolCapacity takes an int
+      o.threads = static_cast<int>(ParseInt(flag, value, 1, std::numeric_limits<int>::max()));
     } else if (flag == "--compare-to") {
       o.compare_to = std::string(value);
     } else if (flag == "--oracle-format") {
@@ -227,15 +230,16 @@ ds::FileSource PathSource(const std::string& path) {
   return ds::FileSource(path, std::make_shared<arrow::fs::LocalFileSystem>());
 }
 
-// read_bytes of /proc/self/io: bytes this process caused to be fetched from storage
-int64_t ReadBytes() {
+// read_bytes of /proc/self/io: bytes this process caused to be fetched from storage. An error
+// when it cannot be read, so that a missing counter never reads as a page-cache hit (0 bytes).
+arrow::Result<int64_t> ReadBytes() {
   std::ifstream io("/proc/self/io");
   std::string key;
   int64_t value = 0;
   while (io >> key >> value) {
     if (key == "read_bytes:") return value;
   }
-  return 0;
+  return arrow::Status::IOError("cannot read read_bytes from /proc/self/io");
 }
 
 double CpuSeconds() {
@@ -295,14 +299,15 @@ arrow::Result<int> Run(const Options& o) {
     source = ds::FileSource(std::move(buffer));
   }
 
-  int64_t read_before = ReadBytes();
+  ARROW_ASSIGN_OR_RAISE(int64_t read_before, ReadBytes());
   double cpu_before = CpuSeconds();
   auto wall_before = std::chrono::steady_clock::now();
   ARROW_ASSIGN_OR_RAISE(auto scanner, MakeScanner(std::move(source), o.format, o));
   ARROW_ASSIGN_OR_RAISE(auto table, scanner->ToTable());
   std::chrono::duration<double> wall = std::chrono::steady_clock::now() - wall_before;
   double cpu = CpuSeconds() - cpu_before;
-  int64_t read_bytes = ReadBytes() - read_before;
+  ARROW_ASSIGN_OR_RAISE(int64_t read_after, ReadBytes());
+  int64_t read_bytes = read_after - read_before;
 
   std::optional<bool> equal;
   if (o.compare_to) {
