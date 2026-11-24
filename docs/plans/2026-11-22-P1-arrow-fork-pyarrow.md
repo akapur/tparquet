@@ -153,9 +153,12 @@ rey: 251 GiB, no swap; all of the user's sessions together are capped at 200G
   - **`overrides`** pin each port to the version in Arrow 26.0.1's `cpp/thirdparty/versions.txt`,
     each confirmed present in vcpkg's version database at the baseline: `boost-headers` 1.92.0,
     `brotli` 1.2.1, `gtest` 1.18.0, `lz4` 1.10.0, `simdjson` 4.6.4, `snappy` 1.2.2, `thrift`
-    0.24.0, `uriparser` 1.0.2, `utf8proc` 2.10.0, `xsimd` 14.2.0, `zlib` 1.3.1, `zstd` 1.5.7
+    0.24.0, `uriparser` 1.0.2, `xsimd` 14.2.0, `zlib` 1.3.1, `zstd` 1.5.7
     (each as `{"name": ..., "version": ...}`). Not pinned, so from the baseline: `re2` (Arrow's
     2023-03-01 is not in vcpkg), `rapidjson` (Arrow pins a git commit; vcpkg versions by date),
+    `utf8proc` (vcpkg's 2.10.0 port exports only a bare `utf8proc` target, and Arrow's
+    `Findutf8proc.cmake` links `utf8proc::utf8proc`, which the port exports from 2.11.0 on; found
+    2026-11-24 when the `python` configure failed),
     and transitive ports (abseil, openssl, libevent, the `boost-*` ports thrift needs).
   - **Triplet** `x64-linux-release` (vcpkg community triplet: static, `-fPIC`, release only) for
     every variant. The `asan` variant links these uninstrumented release libraries, as it did the
