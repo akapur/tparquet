@@ -1,10 +1,12 @@
 import json
+import os
 from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.compute as pc
 
-TB = Path("/home/ashwin/tmp/tparq-bench")
+# DATA: generated files (sources, read set, results, logs), never in the repo (D1).
+DATA = Path(os.environ.get("DATA", str(Path.home() / "tmp/tparq-bench/gate")))
 B = Path(__file__).resolve().parent
 
 COLS3 = ["sip_timestamp", "price_e6", "size_e6"]
@@ -21,7 +23,7 @@ def with_offsets(t):
 
 
 def load_source(day: str) -> pa.Table:
-    return with_offsets(pa.ipc.open_file(pa.memory_map(str(TB / f"{day}.arrow"))).read_all())
+    return with_offsets(pa.ipc.open_file(pa.memory_map(str(DATA / f"{day}.arrow"))).read_all())
 
 
 class WholeFile:

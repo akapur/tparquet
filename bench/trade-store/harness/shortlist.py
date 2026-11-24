@@ -4,14 +4,14 @@ import shutil
 import sys
 from pathlib import Path
 
-from common import B, TB
+from common import B, DATA
 from make_formats import _pa, CHILDREN_LOG, OUT, WRITES, run_child
 
 DAYS = ["2026-10-26", "2018-06-13"]
 DAY_RULE = "2026-10-26"
 WRITE_MAX_S = 1200
-READSET = TB / "readset"
-V1_LOG = B / "logs" / "writes.shortlist-v1.jsonl"
+READSET = DATA / "readset"
+V1_LOG = DATA / "logs" / "writes.shortlist-v1.jsonl"
 SELECT_JSON = B / "select.json"
 TIE_REL = 0.01
 TIE_ABS = 100_000
@@ -157,7 +157,7 @@ def main() -> None:
     for day in DAYS:
         for name in ("Z", "Z256k", "T256k"):
             run_child(day, name, READSET, result[name]["spec"], WRITES, SHORTLIST_CHILDREN_LOG)
-        shutil.copy(TB / "fmt" / f"{day}.base.parquet", READSET / f"{day}.base.parquet")
+        shutil.copy(DATA / "fmt" / f"{day}.base.parquet", READSET / f"{day}.base.parquet")
     print("PEAK_RSS_KIB", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, flush=True)
 
 

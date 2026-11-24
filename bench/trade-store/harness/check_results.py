@@ -9,6 +9,7 @@ from pathlib import Path
 B = Path(__file__).resolve().parent
 sys.path.insert(0, str(B))
 
+from common import DATA  # noqa: E402
 from readbench import GAP_MIN, expected_combos  # noqa: E402
 
 GIB_KIB = 1 << 20
@@ -86,7 +87,7 @@ def row_problems(r: dict) -> list[str]:
 def main(argv: list[str]) -> int:
     partial = "--partial" in argv
     labels = [a for a in argv if a != "--partial"]
-    all_rows = [json.loads(l) for l in (B / "results.jsonl").read_text().splitlines() if l.strip()]
+    all_rows = [json.loads(l) for l in (DATA / "results.jsonl").read_text().splitlines() if l.strip()]
     problems = []
     latest = {}
     for r in all_rows:

@@ -3,8 +3,9 @@
 # usage: hdd_amp_probe.sh FMT QUERY READER...   (caller wraps in membound)
 set -euo pipefail
 B=$(dirname "$(readlink -f "$0")")
-PY=/home/ashwin/tmp/fmtbench-venv/bin/python
-TB=/home/ashwin/tmp/tparq-bench/readset
+ROOT=$(readlink -f "$B/../../..")
+PY=${PY_STOCK:-$ROOT/target/bench/venv-stock-cp314/bin/python}
+TB=${DATA:-$HOME/tmp/tparq-bench/gate}/readset
 export DATASET=spinpool/DATA/ubuntu_abebi5/bench DISKS=sda,sdb,sdc,sdd,sde,sdf,sdg CHILD_TIMEOUT_S=900
 export OMP_NUM_THREADS=64 POLARS_MAX_THREADS=64
 mnt=/bench/hdd/ampprobe

@@ -46,7 +46,7 @@ args = [a for a in sys.argv[1:] if a != "-u"]
 assert Path(args[0]) == Path({str(HERE / "readbench.py")!r}), args
 out = Path({str(t / "out")!r})
 (out / "env.json").write_text(json.dumps({{k: os.environ.get(k) for k in ("DAYS", "FMTS", "QUERIES", "READERS", "COPIES", "REPS")}}))
-rb.B = out
+rb.DATA = out
 pq.read_metadata = lambda p: None
 rb.needed_bytes = lambda md, query, ticks, size: 1
 rb.run_child = lambda p, query, reader, day, label, rnd: dict(
@@ -67,8 +67,6 @@ rb.parent(Path(args[1]), args[2])
         f.chmod(0o755)
     script = (HERE / "run_bench.sh").read_text()
     for old, new in (
-        ("PY=/home/ashwin/tmp/fmtbench-venv/bin/python\n", f"PY={stubs}/py\n"),
-        ("TB=/home/ashwin/tmp/tparq-bench\n", f"TB={t}\n"),
         ("MOUNT=/bench/nvme ", f"MOUNT={t}/mnt "),
     ):
         assert script.count(old) == 1, f"run_bench.sh no longer has {old!r}"
@@ -83,7 +81,7 @@ def run(env: dict[str, str]) -> tuple[dict, list[dict], list[str], list[list], s
         clean = {k: v for k, v in os.environ.items() if k not in ("DAYS", "FMTS", "QUERIES", "READERS", "REPS", "SUFFIX")}
         proc = subprocess.run(
             ["bash", str(t / "run_bench.sh"), "nvme", "1M"],
-            env={**clean, **env, "PATH": f"{stubs}:{os.environ['PATH']}"},
+            env={**clean, **env, "B": str(HERE), "PY_STOCK": f"{stubs}/py", "DATA": str(t), "PATH": f"{stubs}:{os.environ['PATH']}"},
             capture_output=True,
             text=True,
         )

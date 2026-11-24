@@ -3,11 +3,11 @@ import resource
 
 import tparquet as tpq
 
-from common import B, TB
+from common import B, DATA
 from make_formats import CHILDREN_LOG, WRITES, run_child
 
 DAYS = ["2026-10-26", "2018-06-13"]
-READSET = TB / "readset"
+READSET = DATA / "readset"
 
 
 def specs_for(day: str, shortlist: dict) -> dict[str, dict]:

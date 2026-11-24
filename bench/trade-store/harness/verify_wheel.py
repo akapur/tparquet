@@ -6,7 +6,7 @@ import polars as pl
 import pyarrow.compute as pc
 import tparquet as tpq
 
-from common import COLS3, TB, WholeFile, assert_same, load_source, tickers
+from common import COLS3, DATA, WholeFile, assert_same, load_source, tickers
 
 old = "--old" in sys.argv
 days = [a for a in sys.argv[1:] if a != "--old"]
@@ -19,7 +19,7 @@ for day in days:
     src = load_source(day)
     ticker1 = tickers(day)[3]
     for kind in ["tpq", "tpq_256k", "z9o"]:
-        p = TB / "fmt" / f"{day}.{kind}.parquet"
+        p = DATA / "fmt" / f"{day}.{kind}.parquet"
         if not p.exists():
             print(f"SKIP missing {p}", flush=True)
             continue

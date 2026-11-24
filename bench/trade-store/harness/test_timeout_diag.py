@@ -4,7 +4,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import readbench
 
 d = Path(tempfile.mkdtemp())
-readbench.B = d
+readbench.DATA = d
 HERE = str(Path(readbench.__file__).resolve().parent)
 STUBS = (
     f"import sys, time, faulthandler, atexit; sys.path.insert(0, {HERE!r}); import readbench; "

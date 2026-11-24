@@ -4,11 +4,11 @@ import sys
 import pyarrow.parquet as pq
 
 sys.path.insert(0, sys.argv[1])
-from common import COLS3  # noqa: E402
+from common import COLS3, DATA  # noqa: E402
 
 day = "2026-10-26"
 for fmt in ["base", "Z", "Z256k", "T256k"]:
-    p = f"/home/ashwin/tmp/tparq-bench/readset/{day}.{fmt}.parquet"
+    p = DATA / "readset" / f"{day}.{fmt}.parquet"
     md = pq.read_metadata(p)
     names = md.schema.names
     chunks = []

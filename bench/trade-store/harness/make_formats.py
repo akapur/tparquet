@@ -15,11 +15,11 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import tparquet as tpq
 
-from common import B, TB, WholeFile, assert_same, load_source
+from common import DATA, WholeFile, assert_same, load_source
 
-OUT = TB / "fmt2"
-WRITES = B / "writes.jsonl"
-CHILDREN_LOG = B / "logs" / "make_formats.children.log"
+OUT = DATA / "fmt2"
+WRITES = DATA / "writes.jsonl"
+CHILDREN_LOG = DATA / "logs" / "make_formats.children.log"
 VERIFY_BATCH = 1 << 20
 DECODE_REPS = 3
 DELTA_COLS = ["sip_timestamp", "sequence_number"]
@@ -216,9 +216,9 @@ def write_and_verify(path: Path, spec: dict, day: str) -> float:
 
 
 def child_line(day: str, name: str, out_dir: Path, spec: dict | None) -> dict:
-    # base is the existing TB/fmt file, measured as is: it never loads the source.
+    # base is the existing DATA/fmt file, measured as is: it never loads the source.
     if name == "base":
-        path = TB / "fmt" / f"{day}.base.parquet"
+        path = DATA / "fmt" / f"{day}.base.parquet"
         lib = "pyarrow"
         write_s = None
         verified = None

@@ -2,9 +2,10 @@
 # usage: [DAYS=d1,d2] [SUFFIX=-x] [REPS=rounds, default 5] [FMTS/QUERIES/READERS=...] run_bench.sh hdd|nvme RS...
 # Cold reads under primarycache=metadata; the caller wraps this script in membound.
 set -euo pipefail
-B=/home/ashwin/Development/ETL/tmp/fmtbench
-PY=/home/ashwin/tmp/fmtbench-venv/bin/python
-TB=/home/ashwin/tmp/tparq-bench
+B=${B:-$(dirname "$(readlink -f "$0")")}
+ROOT=$(readlink -f "$B/../../..")
+PY=${PY_STOCK:-$ROOT/target/bench/venv-stock-cp314/bin/python}
+export DATA=${DATA:-$HOME/tmp/tparq-bench/gate}
 GAP_MIN=6442450944
 readset_fmts=(base Z Z256k T256k S256k PT TS256k)
 storage=$1
@@ -35,7 +36,7 @@ max_k=0
 for day in "${days[@]}"; do
     s=0
     for fmt in "${readset_fmts[@]}"; do
-        s=$((s + $(stat -c %s "$TB/readset/$day.$fmt.parquet")))
+        s=$((s + $(stat -c %s "$DATA/readset/$day.$fmt.parquet")))
     done
     K[$day]=$(((3 * GAP_MIN + s - 1) / s + 1))
     copies+="${copies:+,}$day:${K[$day]}"
@@ -61,7 +62,7 @@ for rs in "$@"; do
             if ((j >= ${K[$day]})); then continue; fi
             for fmt in "${readset_fmts[@]}"; do
                 # dd, not cp: cp within rpool block-clones the cached source blocks (D2).
-                dd if="$TB/readset/$day.$fmt.parquet" of="$dir/$day.$fmt.c$j.parquet" bs=8M status=none
+                dd if="$DATA/readset/$day.$fmt.parquet" of="$dir/$day.$fmt.c$j.parquet" bs=8M status=none
             done
         done
     done

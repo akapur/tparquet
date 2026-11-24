@@ -6,7 +6,7 @@ dataset=spinpool/DATA/ubuntu_abebi5/bench
 mnt=/bench/hdd/cacheprobe
 disks=sda,sdb,sdc,sdd,sde,sdf,sdg
 B=$(dirname "$(readlink -f "$0")")
-TB=/home/ashwin/tmp/tparq-bench/readset
+TB=${DATA:-$HOME/tmp/tparq-bench/gate}/readset
 rs=${1:-256K}
 
 cleanup() { rm -rf "$mnt"; sudo -n zfs set recordsize=1M "$dataset"; }

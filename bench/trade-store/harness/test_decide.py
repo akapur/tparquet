@@ -1,8 +1,14 @@
 """D11 steps 2-3 and step 5 of summarize.decide on hand-built walls and sizes."""
 
+import os
 import sys
+import tempfile
 from pathlib import Path
 
+# summarize loads DATA's writes.jsonl and results.jsonl on import: an empty DATA of its own.
+os.environ["DATA"] = tempfile.mkdtemp()
+for name in ("writes.jsonl", "results.jsonl"):
+    (Path(os.environ["DATA"]) / name).touch()
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from summarize import FMTS, TPQ_FMTS, decide  # noqa: E402
 

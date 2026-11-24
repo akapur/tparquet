@@ -3,7 +3,7 @@
 set -u
 pool=$1
 cap=$2
-B=/home/ashwin/Development/ETL/tmp/fmtbench
+B=${B:-$(dirname "$(readlink -f "$0")")}
 sudo -n zpool status "$pool" | grep -E 'state:|scan:|in progress'
 if sudo -n zpool status "$pool" | grep -qE 'scrub in progress|resilver in progress'; then
     echo "PRERUN_FAIL: scrub or resilver in progress on $pool"

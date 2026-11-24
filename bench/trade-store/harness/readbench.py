@@ -17,7 +17,7 @@ from pathlib import Path
 B = Path(__file__).resolve().parent
 sys.path.insert(0, str(B))
 
-from common import COLS3, tickers  # noqa: E402
+from common import COLS3, DATA, tickers  # noqa: E402
 
 FMTS_ALL = ["base", "Z", "Z256k", "T256k", "S256k", "PT", "TS256k"]
 TPQ_FMTS = {"T256k", "TS256k"}
@@ -261,9 +261,9 @@ def run_child(
         proc.stdout.close()
         timed_out = fired.is_set()
         if timed_out:
-            (B / "logs").mkdir(exist_ok=True)
+            (DATA / "logs").mkdir(parents=True, exist_ok=True)
             err.seek(0)
-            (B / "logs" / f"timeout-{label}-r{rnd}-{day}-{fmt}-{query}-{reader}.txt").write_bytes(err.read())
+            (DATA / "logs" / f"timeout-{label}-r{rnd}-{day}-{fmt}-{query}-{reader}.txt").write_bytes(err.read())
         rec = {"wall": None, "cpu": None, "disk": None, "settle_timeout": None, "result": None, "rss_base_kib": None}
         error = None
         if not timed_out and code != 0:
@@ -430,7 +430,7 @@ def parent(d: Path, label: str) -> None:
                 "timeout": rec["timeout"],
                 "error": rec["error"],
             }
-            with open(B / "results.jsonl", "a") as f:
+            with open(DATA / "results.jsonl", "a") as f:
                 f.write(json.dumps(row) + "\n")
             print(json.dumps(row), flush=True)
     print(f"PEAK_RSS_KIB {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}", flush=True)

@@ -3,6 +3,8 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import median
 
+from common import DATA
+
 WRITE_MAX_S = 1200
 FULL_SLACK = 1.25
 COLS3_SLACK = 1.5
@@ -39,7 +41,7 @@ def rs_bytes(rs: str) -> int:
 
 
 def load_jsonl(name: str) -> list[dict]:
-    return [json.loads(line) for line in (HERE / name).read_text().splitlines() if line.strip()]
+    return [json.loads(line) for line in (DATA / name).read_text().splitlines() if line.strip()]
 
 
 writes = {(w["day"], w["name"]): w for w in load_jsonl("writes.jsonl")}
@@ -465,7 +467,7 @@ def main() -> None:
                 out += section_by_rs(storage, day)
         if day == DECISION_DAY:
             out += section_decision()
-    (HERE / "summary.md").write_text("\n".join(out) + "\n")
+    (DATA / "summary.md").write_text("\n".join(out) + "\n")
 
 
 if __name__ == "__main__":

@@ -12,8 +12,10 @@ real_dd_filler, real_disk_bytes = rb.dd_filler, rb.disk_bytes
 
 copies = {"2026-10-26": 2, "2018-06-13": 3}
 order = rb.write_order(copies)
-assert order[:8] == [("2026-10-26", f, 0) for f in rb.FMTS_ALL] + [("2018-06-13", f, 0) for f in rb.FMTS_ALL]
-assert order[16:] == [("2018-06-13", f, 2) for f in rb.FMTS_ALL] and len(order) == 20
+# write order: every format of the first copy of each day, then the later copies (counts in formats)
+n = len(rb.FMTS_ALL)
+assert order[:2 * n] == [("2026-10-26", f, 0) for f in rb.FMTS_ALL] + [("2018-06-13", f, 0) for f in rb.FMTS_ALL]
+assert order[4 * n:] == [("2018-06-13", f, 2) for f in rb.FMTS_ALL] and len(order) == 5 * n
 assert rb.parse_copies("2026-10-26:4,2018-06-13:10") == {"2026-10-26": 4, "2018-06-13": 10}
 
 sizes = {c: 10 + i for i, c in enumerate(order)}
@@ -103,7 +105,7 @@ def row(fmt: str, reader: str, rnd: int, order: int, gap: int, **kw) -> dict:
 def check(rows: list[dict]) -> tuple[int, str]:
     d = Path(tempfile.mkdtemp())
     (d / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-    check_results.B = d
+    check_results.DATA = d
     buf = io.StringIO()
     with redirect_stdout(buf):
         rc = check_results.main(["--partial", "nvme-1M-x"])

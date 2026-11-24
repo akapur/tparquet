@@ -5,7 +5,7 @@ dataset=rpool/bench
 f=/bench/nvme/evprobe.bin
 B=$(dirname "$(readlink -f "$0")")
 res() { fincore -nb -o RES "$f"; }
-dd if=/home/ashwin/tmp/tparq-bench/readset/2018-06-13.base.parquet of="$f" bs=8M status=none
+dd if="${DATA:-$HOME/tmp/tparq-bench/gate}/readset/2018-06-13.base.parquet" of="$f" bs=8M status=none
 sync; sudo -n zpool sync rpool; sleep 3
 
 python3 -I "$B/mmap_probe.py" "$f" nvme0n1,nvme1n1 --mmap

@@ -1,8 +1,13 @@
 import json
 import statistics as st
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import DATA  # noqa: E402
 
 rows = {}
-for line in open("/home/ashwin/Development/ETL/tmp/fmtbench/results.jsonl"):
+for line in open(DATA / "results.jsonl"):
     r = json.loads(line)
     rows[(r["label"], r["fmt"], r["query"], r["reader"], r["round"])] = r
 
