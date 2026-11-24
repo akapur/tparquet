@@ -145,13 +145,16 @@ rey: 251 GiB, no swap; all of the user's sessions together are capped at 200G
   our tests.
   - **Manifest** `cpp/vcpkg.json`: `"name": "tparquet-cpp"`, `"builtin-baseline":
     "8f363bdc11359ede4bc51e5eb32a2617538049c8"` (the `$VCPKG_ROOT` checkout, 2026-11-15).
-    `dependencies`, default features only: `boost-cmake`, `boost-headers`, `brotli`, `gtest`,
+    `dependencies`, default features only: `boost-cmake`, `boost-headers`, `boost-multiprecision`, `brotli`, `gtest`,
     `lz4`, `rapidjson`, `re2`, `simdjson`, `snappy`, `thrift`, `uriparser`, `utf8proc`, `xsimd`,
     `zlib`, `zstd`. (Census of Arrow 26.0.1's `ThirdpartyToolchain.cmake` for these flags:
     Parquet turns on thrift and simdjson, thrift turns on zlib and header-only Boost, `ARROW_JSON`
-    turns on rapidjson, xsimd and uriparser are resolved unconditionally.)
+    turns on rapidjson, xsimd and uriparser are resolved unconditionally; `ARROW_USE_UBSAN` (the
+    `asan` variant) sets `ARROW_USE_NATIVE_INT128 FALSE`, which needs Boost.Multiprecision, not in
+    `boost-headers`; found 2026-11-24 when the `asan` build failed on `boost/multiprecision/cpp_int.hpp`.)
   - **`overrides`** pin each port to the version in Arrow 26.0.1's `cpp/thirdparty/versions.txt`,
     each confirmed present in vcpkg's version database at the baseline: `boost-headers` 1.92.0,
+    `boost-multiprecision` 1.92.0,
     `brotli` 1.2.1, `gtest` 1.18.0, `lz4` 1.10.0, `simdjson` 4.6.4, `snappy` 1.2.2, `thrift`
     0.24.0, `uriparser` 1.0.2, `xsimd` 14.2.0, `zlib` 1.3.1, `zstd` 1.5.7
     (each as `{"name": ..., "version": ...}`). Not pinned, so from the baseline: `re2` (Arrow's
