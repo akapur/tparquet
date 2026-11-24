@@ -216,7 +216,8 @@ task's commit. `target/cpp/arrow-python/build` from that attempt holds no `build
    the baseline); change the sentence "Arrow's own bundled-dependency downloads go to
    github.com; everything else comes from apt." so it says jemalloc is Arrow-bundled and
    everything else comes from vcpkg. `README.md`: the apt step lists only tools (`cmake
-   ninja-build ccache thrift-compiler clang libclang-rt-18-dev`), a new step says the libraries
+   ninja-build ccache thrift-compiler flex bison clang libclang-rt-18-dev`; vcpkg's thrift port
+   runs `flex` and `bison` from the system, it does not download them on Linux), a new step says the libraries
    come from vcpkg (`VCPKG_ROOT` set, `cpp/vcpkg.json`, installed into
    `target/cpp/vcpkg_installed` by the first configure), and the `deps.sh` step goes.
 6. Build, each step in the background (Conventions) with its own log under `target/cpp/logs/`,
