@@ -192,7 +192,7 @@ rey: 251 GiB, no swap; all of the user's sessions together are capped at 200G
 - **Tier** — opus + medium (T4)
 
 Files: `cpp/vcpkg.json` (new), `cpp/arrow/build.sh`, `cpp/arrow/deps.sh` (deleted),
-`cpp/Makefile`, `cpp/arrow/FORK.md` (the bullets that start "- `deps.sh` builds" and
+`cpp/Makefile`, `scripts/check-cpp-fork.sh` (the thrift compiler, step 6), `cpp/arrow/FORK.md` (the bullets that start "- `deps.sh` builds" and
 "- `build.sh release|asan|python`"), `cpp/README.md` (the apt step that starts "sudo apt-get
 install cmake ninja-build ccache thrift-compiler libthrift-dev" and the step "`cpp/arrow/deps.sh`
 builds xsimd 14.3.0 and simdjson 4.6.11").
@@ -220,7 +220,15 @@ task's commit. `target/cpp/arrow-python/build` from that attempt holds no `build
    runs `flex` and `bison` from the system, it does not download them on Linux), a new step says the libraries
    come from vcpkg (`VCPKG_ROOT` set, `cpp/vcpkg.json`, installed into
    `target/cpp/vcpkg_installed` by the first configure), and the `deps.sh` step goes.
-6. Build, each step in the background (Conventions) with its own log under `target/cpp/logs/`,
+6. `scripts/check-cpp-fork.sh` runs the thrift compiler vcpkg builds with the thrift port
+   (0.24.0, Arrow's pin), not whatever `thrift` is on `PATH` (Ubuntu's `thrift-compiler` is
+   0.22.0): before `if command -v thrift > /dev/null; then`, set
+   `thrift="$root/target/cpp/vcpkg_installed/x64-linux-release/tools/thrift/thrift"` and, if
+   that is not executable, `thrift=$(command -v thrift || true)`; the `if` tests
+   `[ -n "$thrift" ] && [ -x "$thrift" ]` and the three calls (two `--gen`, one `--version`)
+   use `"$thrift"`. The `PATH` fallback keeps CI's `check-fork` job (apt `thrift-compiler`)
+   working. Settled with the user on 2026-11-24; `thrift-compiler` is not installed on rey.
+7. Build, each step in the background (Conventions) with its own log under `target/cpp/logs/`,
    in this order, the memory check before each:
    `JOBS=24 membound 64G make -C cpp build test` (log `cpp-build-test.log`; its first configure
    runs the vcpkg install, so expect 30–60 min), `JOBS=24 membound 64G make -C cpp arrow-python`
@@ -243,7 +251,7 @@ so; the checks below are the test.
   prints nothing (they are linked in statically);
 - `cpp/arrow/deps.sh` is gone and `grep -rn 'deps\.sh' cpp scripts` finds nothing outside
   `cpp/arrow/FORK.patch`;
-- `scripts/check-cpp-fork.sh` passes.
+- `scripts/check-cpp-fork.sh` passes and its last line ends `generated thrift code checked`.
 
 ## Task 2 — The wheel, unpatched Cython: read PCODEC from Python
 
