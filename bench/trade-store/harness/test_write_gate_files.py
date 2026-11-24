@@ -1,17 +1,17 @@
 """Task 3 of docs/plans/2026-11-22-P2-trade-store-gate.md, on the first 200,000 rows of DATA/2018-06-13.E.arrow
-(first rows, so whole ticker runs): write_gate_files.py --rows 200000 --out tmp_path writes the four files of D4,
-and
+(first rows, so whole ticker runs): write_gate_files.py --rows 200000 --out tmp_path --ts-target 20000 writes the
+four files of D4, and
 - T256k has PCODEC on exactly the columns T256k_rs has it on, no dictionary on those columns, V2 data pages, one
   262,144-row group at this size, and a page index;
-- TS256k's row groups end on ticker boundaries (one group at this size, so test_ts256k_groups checks the boundaries:
-  the TS256k child alone, --ts-target 20000, many groups, each ending on a ticker-run boundary of the slice, sizes
-  g_snapped(ticker_runs(slice), 20000));
+- TS256k's row groups end on ticker boundaries: --ts-target 20000, which the parent forwards to the TS256k child,
+  gives many groups on the slice (262,144 would give one), each ending on a ticker-run boundary, sizes
+  g_snapped(ticker_runs(slice), 20000);
 - the script prints a PARITY line with both sizes.
 Footer facts come from the forked pyarrow, so the test runs in PY_FORK: run as a script by another interpreter
 (make -C bench/trade-store harness-test runs it with PY_STOCK), it re-executes itself with PY_FORK. The children run
 without membound (--membound none): make harness-test's membound bounds them, and nesting is forbidden."""
 
-import json, os, re, subprocess, sys, tempfile
+import os, re, subprocess, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -20,6 +20,7 @@ PY_FORK = os.environ.get("PY_FORK", str(ROOT / "target/cpp/venv-fork-cp314/bin/p
 DAY = "2018-06-13"
 ROWS = 200_000
 FORMATS = ("Z256k", "T256k_rs", "T256k", "TS256k")
+TS_TARGET = 20_000
 
 if __name__ == "__main__":
     import pyarrow
@@ -53,7 +54,7 @@ def codecs(md) -> dict[str, str]:
 
 def test_write_gate_files(tmp_path: Path) -> None:
     p = subprocess.run([sys.executable, "-u", str(HERE / "write_gate_files.py"), "--day", DAY, "--rows", str(ROWS),
-                        "--out", str(tmp_path), "--membound", "none", "--keep-rs"],
+                        "--out", str(tmp_path), "--membound", "none", "--keep-rs", "--ts-target", str(TS_TARGET)],
                        capture_output=True, text=True)
     assert p.returncode == 0, f"rc={p.returncode}\n{p.stdout}\n{p.stderr}"
     files = {f: tmp_path / f"{DAY}.{f}.parquet" for f in FORMATS}
@@ -83,17 +84,24 @@ def test_write_gate_files(tmp_path: Path) -> None:
     assert z.num_rows == ROWS and z.num_row_groups == 1, (z.num_rows, z.num_row_groups)
     assert set(codecs(z).values()) == {"ZSTD"}, codecs(z)
 
+    from common import load_source
+    from write_gate_files import _make_formats
+
     ts = pq.ParquetFile(files["TS256k"])
+    groups = [ts.metadata.row_group(rg).num_rows for rg in range(ts.metadata.num_row_groups)]
+    assert len(groups) > 1, f"TS256k has {groups}: --ts-target {TS_TARGET} did not reach the TS256k child"
     tickers = ts.read(columns=["ticker"])["ticker"].to_pylist()
     assert len(tickers) == ROWS, len(tickers)
     ends, end = [], 0
-    for rg in range(ts.metadata.num_row_groups):
-        end += ts.metadata.row_group(rg).num_rows
+    for n in groups:
+        end += n
         ends.append(end)
     assert ends[-1] == ROWS, ends
     for e in ends[:-1]:
         assert tickers[e - 1] != tickers[e], f"TS256k row group ends inside the run of {tickers[e]} at row {e}"
-    assert ts.metadata.num_row_groups == 1, ends  # 200,000 rows < 262,144: test_ts256k_groups checks the boundaries
+    mf = _make_formats()
+    want = [n for _, n in mf.g_snapped(mf.ticker_runs(load_source(DAY).slice(0, ROWS))[1], TS_TARGET)]
+    assert groups == want, (groups, want)
 
     sizes = {f: path.stat().st_size for f, path in files.items()}
     m = re.search(rf"^PARITY {DAY} ratio=(\S+) (PASS|FAIL) T256k=(\d+) T256k_rs=(\d+)$", p.stdout, re.M)
@@ -103,46 +111,9 @@ def test_write_gate_files(tmp_path: Path) -> None:
     assert m[2] == ("PASS" if sizes["T256k"] <= 1.01 * sizes["T256k_rs"] else "FAIL"), (m.groups(), sizes)
     assert p.stdout.rstrip().splitlines()[-1].startswith("PEAK_RSS_KIB "), p.stdout
     print(f"gate files on {ROWS:,} rows: {sizes}, PCODEC on {sorted(pcodec_cols)}, "
-          f"{ts.metadata.num_row_groups} TS256k groups, {m[0]} OK")
-
-
-TS_TARGET = 20_000
-
-
-def test_ts256k_groups(tmp_path: Path) -> None:
-    """TS256k alone (the --child of write_gate_files.py, the code path of the full run), --ts-target 20000: the row
-    groups end on ticker-run boundaries of the slice and are g_snapped(ticker_runs(slice), 20000). The codec map is
-    ZSTD on every column: the grouping does not depend on it, and only T256k_rs (PY_TPQ) could give the real one."""
-    from common import load_source
-    from write_gate_files import _make_formats
-
-    src = load_source(DAY).slice(0, ROWS)
-    codec_map = {c: "ZSTD" for c in src.column_names}
-    p = subprocess.run([sys.executable, "-u", str(HERE / "write_gate_files.py"), "--child", "TS256k", "--day", DAY,
-                        "--rows", str(ROWS), "--out", str(tmp_path), "--codecs", json.dumps(codec_map),
-                        "--ts-target", str(TS_TARGET)],
-                       capture_output=True, text=True)
-    assert p.returncode == 0, f"rc={p.returncode}\n{p.stdout}\n{p.stderr}"
-    md = pq.ParquetFile(tmp_path / f"{DAY}.TS256k.parquet").metadata
-    sizes = [md.row_group(rg).num_rows for rg in range(md.num_row_groups)]
-    assert len(sizes) > 1, sizes
-
-    tickers = src["ticker"].to_pylist()
-    run_ends = {i for i in range(1, ROWS) if tickers[i - 1] != tickers[i]} | {ROWS}
-    end = 0
-    for n in sizes:
-        end += n
-        assert end in run_ends, f"TS256k row group ends inside the run of {tickers[end]} at row {end}: {sizes}"
-    assert end == ROWS, (end, sizes)
-
-    mf = _make_formats()
-    want = [n for _, n in mf.g_snapped(mf.ticker_runs(src)[1], TS_TARGET)]
-    assert sizes == want, (sizes, want)
-    print(f"TS256k on {ROWS:,} rows, --ts-target {TS_TARGET:,}: {len(sizes)} groups, every one on a ticker boundary, "
-          f"g_snapped sizes OK")
+          f"{len(groups)} TS256k groups (--ts-target {TS_TARGET:,}) on ticker boundaries, {m[0]} OK")
 
 
 if __name__ == "__main__":
-    for t in (test_write_gate_files, test_ts256k_groups):
-        with tempfile.TemporaryDirectory() as d:
-            t(Path(d))
+    with tempfile.TemporaryDirectory() as d:
+        test_write_gate_files(Path(d))
