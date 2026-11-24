@@ -611,13 +611,20 @@ does not write them from SQL (see that README, Writing).
 
 The C++ library (`tparquet::ReadTable`, `WriteTable`, `FileWriter`) is built on a fork of
 Apache Arrow C++ 26.0.1, applied as a patch to the release. The build downloads the Arrow
-release from dlcdn.apache.org, so it needs network access the first time. On Ubuntu 24.04:
+release from dlcdn.apache.org, so it needs network access the first time. On Ubuntu 24.04,
+the build tools come from apt:
 
 ```bash
-sudo apt-get install cmake ninja-build ccache thrift-compiler libthrift-dev libzstd-dev libsnappy-dev liblz4-dev libbrotli-dev zlib1g-dev liburiparser-dev rapidjson-dev libgtest-dev libgmock-dev libboost-dev
+sudo apt-get install cmake ninja-build ccache thrift-compiler flex bison clang libclang-rt-18-dev
 ```
 
+Every C/C++ library (Arrow's dependencies and gtest) comes from vcpkg in manifest mode.
+`VCPKG_ROOT` must point at a vcpkg checkout (bootstrapped), the manifest is `cpp/vcpkg.json`,
+and the first configure installs it into `target/cpp/vcpkg_installed`; the build stops if
+`VCPKG_ROOT` is unset.
+
 ```bash
+export VCPKG_ROOT=/path/to/vcpkg
 make -C cpp install JOBS=8
 ```
 
@@ -640,7 +647,7 @@ but refuses PCODEC files. When you deploy, ship the patched `libarrow.so` and `l
 from `target/cpp/arrow-release/install/lib` with your program (or set `LD_LIBRARY_PATH` to that
 directory), in place of any system Arrow.
 
-Other Linux distributions need the same libraries under their own package names. The build
+Other Linux distributions need the same tools under their own package names. The build
 scripts are not written for macOS or Windows; there, use the C reader below, or the Python
 package through pyarrow.
 
