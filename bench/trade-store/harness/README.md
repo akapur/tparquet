@@ -15,13 +15,28 @@ Every path is an environment variable with a default:
 | variable | default | what |
 |---|---|---|
 | `B` | the script's own directory | the harness |
-| `DATA` | `~/tmp/tparq-bench/gate` | generated files: the reference table `<day>.R.arrow`, `readset/`, `results.jsonl`, `writes.jsonl`, `logs/`, `summary.md`; never committed |
+| `DATA` | `~/tmp/tparq-bench/gate` | generated files: the reference table `<day>.R.arrow` and the encoded table `<day>.E.arrow` (below), `readset/`, `results.jsonl`, `writes.jsonl`, `logs/`, `summary.md`; never committed |
 | `PY_STOCK` | `target/bench/venv-stock-cp314/bin/python` | stock pyarrow 26.0.1 (`make -C bench/trade-store venv-stock`) |
 | `PY_FORK` | `target/cpp/venv-fork-cp314/bin/python` | the forked pyarrow (`make -C cpp pyarrow-venv`) |
 | `TPQ_QUERY` | `target/cpp/build-tpq-query/tpq_query` | the C++ query tool (`make -C cpp tpq-query`) |
 
 `PY_FORK` and `TPQ_QUERY` are used by the gate's readers
 (`docs/plans/2026-11-22-P2-trade-store-gate.md`, Task 5).
+
+## The reference table R and the encoded table E
+
+`make_reference.py DAY` (stock venv) runs the ETL snapshot (`../etl_snapshot/`, ETL commit
+`1bed4bbf`) on the Massive CSV `MASSIVE/<DAY>.csv.gz` (default
+`~/Development/ETL/tmp/massive/trades_v1`) and writes two uncompressed Arrow IPC files to `DATA`:
+
+- `<day>.R.arrow`, **R**: ETL's output as is. Every column is not null, `ticker` is `string`,
+  `sip_timestamp`, `participant_timestamp` and `trf_timestamp` are `timestamp[ns, tz=UTC]`, and
+  ETL writes an absent timestamp as 0.
+- `<day>.E.arrow`, **E** = `encode_offsets(R)` (`common.py`): `participant_timestamp` and
+  `trf_timestamp` become `int64` `sip_timestamp − v`, with no special case for 0 (an absent value
+  becomes `sip_timestamp`). `decode_offsets(E) == R` exactly. `load_source(day)` returns E, and
+  the gate files are written from E. Its sizes are not comparable with the 2026-11-16/18 runs,
+  whose old encoding mapped 0 to 0.
 
 ## Tests
 
