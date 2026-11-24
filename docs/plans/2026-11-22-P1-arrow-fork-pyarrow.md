@@ -165,12 +165,18 @@ rey: 251 GiB, no swap; all of the user's sessions together are capped at 200G
     with `-DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
     -DVCPKG_TARGET_TRIPLET=x64-linux-release -DVCPKG_MANIFEST_DIR="$root/cpp"
     -DVCPKG_INSTALLED_DIR="$root/target/cpp/vcpkg_installed" -DARROW_DEPENDENCY_SOURCE=VCPKG
-    -DARROW_DEPENDENCY_USE_SHARED=OFF`, and exports `VCPKG_MAX_CONCURRENCY=$jobs`. It exits 2
+    -DARROW_DEPENDENCY_USE_SHARED=OFF`, and exports `VCPKG_MAX_CONCURRENCY=$jobs` and
+    `VCPKG_FORCE_DOWNLOADED_BINARIES=1`. The latter makes vcpkg build ports with the cmake and
+    ninja it pins (`$VCPKG_ROOT/scripts/vcpkg-tools.json`: cmake 4.4.4, ninja 1.13.2), not
+    rey's `/usr/bin/cmake` 4.5.0, which fails Boost.Locale 1.92's configure (`source_group
+    ... is not a prefix of file .../include/boost/locale.hpp`; found on 2026-11-24, thrift's
+    port needs `boost-locale`). Arrow and the `cpp/` builds themselves still use the system
+    cmake. `cpp/Makefile` exports the same variable. It exits 2
     with `build: VCPKG_ROOT is not set` when `VCPKG_ROOT` is unset. `VCPKG_MANIFEST_DIR` is
     required: without it Arrow's `Usevcpkg.cmake` uses Arrow's own `cpp/vcpkg.json` (aws-sdk,
     grpc, orc, ...).
   - **`cpp/arrow/deps.sh` is deleted**: vcpkg supplies xsimd and simdjson, the two it built.
-  - **`cpp/Makefile`**: a variable `VCPKG` holding the same toolchain, triplet, manifest-dir and
+  - **`cpp/Makefile`**: `export VCPKG_FORCE_DOWNLOADED_BINARIES := 1`, and a variable `VCPKG` holding the same toolchain, triplet, manifest-dir and
     installed-dir flags, appended to `COMMON` (so `build`, `asan`, `fuzz-build` use it; gtest
     comes from it). `downstream`, Task 2's wheel and Task 4's `tpq-query` do **not** use it:
     the install is shared Arrow with its dependencies linked in statically, and
