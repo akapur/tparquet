@@ -106,14 +106,20 @@ cc app.c -I rust/cread/include target/release/libtparquet_read.a -lpthread -ldl 
 
 [`INSTALL.md`](../INSTALL.md#c) covers using the installed package from another project.
 
-Ubuntu 24.04 packages (the CI list is in `.github/workflows/cpp.yml`):
+Ubuntu 24.04 packages, tools only:
 
 ```sh
-sudo apt-get install cmake ninja-build ccache thrift-compiler libthrift-dev libzstd-dev \
-  libsnappy-dev liblz4-dev libbrotli-dev zlib1g-dev liburiparser-dev rapidjson-dev \
-  libgtest-dev libgmock-dev libboost-dev clang libclang-rt-18-dev
+sudo apt-get install cmake ninja-build ccache thrift-compiler flex bison clang libclang-rt-18-dev
+export VCPKG_ROOT=/path/to/vcpkg   # a vcpkg checkout, bootstrapped
 make -C cpp build     # or: make -C cpp test
 ```
+
+vcpkg's thrift port runs `flex` and `bison` from the system (on Linux it does not download
+them). Every C/C++ library (Arrow's dependencies and gtest) comes from vcpkg in manifest mode:
+`VCPKG_ROOT` must be set, the manifest is `cpp/vcpkg.json` (pinned to Arrow's
+`versions.txt` where vcpkg has the version), and the first configure installs it into
+`target/cpp/vcpkg_installed` (triplet `x64-linux-release`, static; built once, then served
+from vcpkg's binary cache).
 
 `make -C cpp build`:
 
@@ -121,12 +127,11 @@ make -C cpp build     # or: make -C cpp test
 2. `cpp/arrow/prepare.sh` downloads `apache-arrow-26.0.1.tar.gz` from dlcdn.apache.org
    (once, into `target/cpp/dl`), checks its sha512 and applies `FORK.patch` into
    `target/cpp/arrow-src`;
-3. `cpp/arrow/deps.sh` builds xsimd 14.3.0 and simdjson 4.6.11 (Arrow 26 needs newer ones
-   than Ubuntu 24.04 has) from Debian's source tarballs into `target/cpp/deps`;
-4. `cpp/arrow/build.sh release` builds a minimal shared Arrow + Parquet (ZSTD, Snappy, LZ4,
-   Brotli, zlib; system dependencies; no compute, dataset, filesystems, etc.) into
-   `target/cpp/arrow-release/install` (about 110 build steps; re-runs only rerun ninja);
-5. builds the library, the CLI and the tests in `target/cpp/build-release`.
+3. `cpp/arrow/build.sh release` builds a minimal shared Arrow + Parquet (ZSTD, Snappy, LZ4,
+   Brotli, zlib; vcpkg dependencies linked in statically; no compute, dataset, filesystems,
+   etc.) into `target/cpp/arrow-release/install` (about 110 build steps; re-runs only rerun
+   ninja); its first configure installs the vcpkg manifest;
+4. builds the library, the CLI and the tests in `target/cpp/build-release`.
 
 | target | |
 |---|---|

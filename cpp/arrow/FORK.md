@@ -16,13 +16,18 @@ The sha512 is the one Apache publishes next to the tarball
 
 - `prepare.sh [DEST]` downloads the tarball (cached in `target/cpp/dl`), checks the sha512,
   extracts it and applies `FORK.patch` into `target/cpp/arrow-src`.
-- `deps.sh` builds the two dependencies Ubuntu 24.04 packages too old (xsimd 14.3.0 and
-  simdjson 4.6.11, from Debian's source tarballs, checked by sha256) into `target/cpp/deps`.
-  Arrow's own bundled-dependency downloads go to github.com; everything else comes from apt.
-- `build.sh release|asan` configures, builds and installs a minimal Arrow (Arrow core, IPC,
+- `cpp/vcpkg.json` is the vcpkg manifest of every C/C++ dependency of the `cpp/` builds
+  (vcpkg manifest mode, triplet `x64-linux-release`, static, installed into
+  `target/cpp/vcpkg_installed`), pinned to the versions of Arrow's `cpp/thirdparty/versions.txt`
+  where vcpkg has them; re2, rapidjson and utf8proc come from the baseline. jemalloc (the `python`
+  variant only) is fetched by Arrow's own bundled-dependency mechanism; everything else comes
+  from vcpkg.
+- `build.sh release|asan|python` configures, builds and installs a minimal Arrow (Arrow core, IPC,
   Parquet; ZSTD, Snappy, LZ4, Brotli, zlib; shared libraries) with `-DARROW_WITH_PCODEC=ON`
   into `target/cpp/arrow-<variant>/install`. `asan` is clang with ASan, UBSan and
-  SanitizerCoverage.
+  SanitizerCoverage. `python` is `release` plus compute, CSV, JSON, dataset, Acero, filesystem,
+  jemalloc (fetched by Arrow's bundled-dependency mechanism), RE2 and utf8proc, for the pyarrow
+  build.
 - `scripts/check-cpp-fork.sh` downloads and verifies the release, checks that this file
   records its sha512, that `FORK.patch` applies cleanly, that the files it changes are exactly
   the ones listed below, and (with the `thrift` compiler installed) that its change to the

@@ -4,6 +4,7 @@
 #
 #   make -C cpp build        Arrow (release) + libtparquet_read + the library, CLI and tests
 #   make -C cpp test         the tests (gtest), the C smoke test of rust/cread
+#   make -C cpp arrow-python  the Arrow build pyarrow needs (build.sh python)
 #   make -C cpp asan         Arrow and the tests with clang, ASan and UBSan; runs the tests
 #   make -C cpp fuzz-smoke   both libFuzzer targets for FUZZ_TIME seconds each (default 60)
 #   make -C cpp mutants      the mutation check of the fork's changed functions (cpp/mutation)
@@ -16,13 +17,19 @@ FUZZ_TIME ?= 60
 CARGO ?= cargo
 READ_LIB := $(ROOT)/target/release/libtparquet_read.so
 READ_INC := $(ROOT)/rust/cread/include
-COMMON := -G Ninja -DTPARQUET_READ_LIB=$(READ_LIB) -DTPARQUET_READ_INCLUDE_DIR=$(READ_INC)
+# Every C/C++ dependency (gtest included) comes from vcpkg in manifest mode (vcpkg.json).
+# vcpkg builds ports with the cmake it pins, not the system's (cmake 4.5 fails boost-locale)
+export VCPKG_FORCE_DOWNLOADED_BINARIES := 1
+VCPKG := -DCMAKE_TOOLCHAIN_FILE=$(VCPKG_ROOT)/scripts/buildsystems/vcpkg.cmake \
+	-DVCPKG_TARGET_TRIPLET=x64-linux-release -DVCPKG_MANIFEST_DIR=$(ROOT)/cpp \
+	-DVCPKG_INSTALLED_DIR=$(T)/vcpkg_installed
+COMMON := -G Ninja -DTPARQUET_READ_LIB=$(READ_LIB) -DTPARQUET_READ_INCLUDE_DIR=$(READ_INC) $(VCPKG)
 # ASan: Rust's allocator and the Arrow pools free at exit what they own; leaks of the test
 # process itself are still reported
 ASAN_ENV := ASAN_OPTIONS=detect_leaks=1:abort_on_error=1:strict_string_checks=1 \
 	UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
 
-.PHONY: arrow arrow-asan rust build test asan fuzz-build fuzz-smoke mutants install downstream \
+.PHONY: arrow arrow-asan arrow-python rust build test asan fuzz-build fuzz-smoke mutants install downstream \
 	check-fork clean
 
 arrow: rust
@@ -30,6 +37,9 @@ arrow: rust
 
 arrow-asan: rust
 	JOBS=$(JOBS) arrow/build.sh asan
+
+arrow-python: rust
+	JOBS=$(JOBS) arrow/build.sh python
 
 rust:
 	$(CARGO) build --release -j $(JOBS) -p tparquet-capi -p tparquet-cread
