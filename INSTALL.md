@@ -619,9 +619,11 @@ sudo apt-get install cmake ninja-build ccache thrift-compiler flex bison clang l
 ```
 
 Every C/C++ library (Arrow's dependencies and gtest) comes from vcpkg in manifest mode.
-`VCPKG_ROOT` must point at a vcpkg checkout (bootstrapped), the manifest is `cpp/vcpkg.json`,
-and the first configure installs it into `target/cpp/vcpkg_installed`; the build stops if
-`VCPKG_ROOT` is unset.
+`VCPKG_ROOT` must point at a bootstrapped vcpkg checkout that is a full git clone (not
+`--depth`) containing the commit that `builtin-baseline` in `cpp/vcpkg.json` names: vcpkg
+resolves the baseline and the `overrides` through its git history. The manifest is
+`cpp/vcpkg.json`, and the first configure installs it into `target/cpp/vcpkg_installed`; the
+build stops if `VCPKG_ROOT` is unset.
 
 ```bash
 export VCPKG_ROOT=/path/to/vcpkg

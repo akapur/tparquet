@@ -110,14 +110,16 @@ Ubuntu 24.04 packages, tools only:
 
 ```sh
 sudo apt-get install cmake ninja-build ccache thrift-compiler flex bison clang libclang-rt-18-dev
-export VCPKG_ROOT=/path/to/vcpkg   # a vcpkg checkout, bootstrapped
+export VCPKG_ROOT=/path/to/vcpkg   # a full git clone of vcpkg, bootstrapped
 make -C cpp build     # or: make -C cpp test
 ```
 
 vcpkg's thrift port runs `flex` and `bison` from the system (on Linux it does not download
 them). Every C/C++ library (Arrow's dependencies and gtest) comes from vcpkg in manifest mode:
-`VCPKG_ROOT` must be set, the manifest is `cpp/vcpkg.json` (pinned to Arrow's
-`versions.txt` where vcpkg has the version), and the first configure installs it into
+`VCPKG_ROOT` must be set to a full git clone of vcpkg (not `--depth`) that contains the
+commit named by `builtin-baseline` in `cpp/vcpkg.json`, because vcpkg resolves the baseline
+and the `overrides` through its git history; the manifest is `cpp/vcpkg.json` (pinned to
+Arrow's `versions.txt` where vcpkg has the version), and the first configure installs it into
 `target/cpp/vcpkg_installed` (triplet `x64-linux-release`, static; built once, then served
 from vcpkg's binary cache).
 

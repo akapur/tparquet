@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds and installs the patched Arrow C++ (Arrow and Parquet only, shared libraries,
-# dependencies from vcpkg per cpp/vcpkg.json, linked in statically) into
-# target/cpp/arrow-VARIANT/install. Incremental: a second run with the
-# same patch only reruns ninja.
+# Builds and installs the patched Arrow C++ (Arrow and Parquet, plus the modules pyarrow
+# needs in the python variant; shared libraries, dependencies from vcpkg per cpp/vcpkg.json,
+# linked in statically) into target/cpp/arrow-VARIANT/install. Incremental: a second run
+# with the same patch only reruns ninja.
 #
 #   cpp/arrow/build.sh [release|asan|python]  JOBS=3 by default; needs VCPKG_ROOT
 #
