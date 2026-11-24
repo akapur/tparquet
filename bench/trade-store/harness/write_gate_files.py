@@ -1,6 +1,6 @@
 """The gate files of one day and writer parity (D4, D5 of docs/plans/2026-11-22-P2-trade-store-gate.md).
 
-    write_gate_files.py --day DAY [--rows N] [--out DIR] [--membound CAP|none] [--keep-rs]
+    write_gate_files.py --day DAY [--rows N] [--out DIR] [--membound CAP|none] [--keep-rs] [--ts-target ROWS]
 
 Writes, from E = DATA/<DAY>.E.arrow (load_source; the first N rows with --rows), into DIR (default DATA/readset):
   <DAY>.T256k_rs.parquet  PY_TPQ: the tparquet Rust writer, the T256k spec of shortlist.json (policy auto, level 8,
@@ -8,7 +8,8 @@ Writes, from E = DATA/<DAY>.E.arrow (load_source; the first N rows with --rows),
   <DAY>.Z256k.parquet     PY_STOCK: the Z256k spec of shortlist.json, by write_spec of make_formats.py
   <DAY>.T256k.parquet     PY_FORK: pq.write_table with the codec map (PCODEC level 8, else zstd 9 with dictionary),
                           V2 pages, 1 MiB pages, 20,000-row page limit, 1 MiB dictionary pages, page index, stats
-  <DAY>.TS256k.parquet    PY_FORK: the same options, row groups g_snapped(ticker_runs(E), 262144)
+  <DAY>.TS256k.parquet    PY_FORK: the same options, row groups g_snapped(ticker_runs(E), --ts-target)
+                          (default 262,144; a smaller target, for a test, gives many groups on a small slice)
 one child process per file, each in its own interpreter under `membound CAP` (default 48G; `none` for a caller that
 is itself under membound, since nesting is forbidden). Before each bounded child it checks that the user slice's
 MemoryCurrent + CAP <= 190 GiB. A child that fails (137: over the cap) stops the run.
@@ -37,8 +38,9 @@ FORMATS = {"T256k_rs": PY_TPQ, "Z256k": PY_STOCK, "T256k": PY_FORK, "TS256k": PY
 
 
 def _make_formats():
-    """make_formats.py imports tparquet at module level; only PY_TPQ has it. The children of the other venvs use only
-    its pyarrow code (write_spec's pyarrow branch, ticker_runs, g_snapped), so an empty tparquet module stands in."""
+    """make_formats.py imports tparquet at module level; only PY_TPQ has it. The children of the other venvs and the
+    parent use only its pyarrow code (write_spec's pyarrow branch, ticker_runs, g_snapped, col_bytes), so an empty
+    tparquet module stands in."""
     if importlib.util.find_spec("tparquet") is None:
         sys.modules["tparquet"] = types.ModuleType("tparquet")
     import make_formats
@@ -62,7 +64,7 @@ def fork_options(table, codec_map: dict[str, str]) -> dict:
     }
 
 
-def child_main(fmt: str, day: str, rows: int, out: Path, codec_json: str) -> None:
+def child_main(fmt: str, day: str, rows: int, out: Path, codec_json: str, ts_target: int = RG) -> None:
     import pyarrow.parquet as pq
 
     from common import load_source
@@ -85,7 +87,7 @@ def child_main(fmt: str, day: str, rows: int, out: Path, codec_json: str) -> Non
         pq.write_table(src, str(path), row_group_size=RG, **fork_options(src, json.loads(codec_json)))
     elif fmt == "TS256k":
         mf = _make_formats()
-        groups = mf.g_snapped(mf.ticker_runs(src)[1], RG)
+        groups = mf.g_snapped(mf.ticker_runs(src)[1], ts_target)
         with pq.ParquetWriter(str(path), src.schema, **fork_options(src, json.loads(codec_json))) as w:
             for off, n in groups:
                 w.write_table(src.slice(off, n), row_group_size=n)
@@ -108,7 +110,8 @@ def cap_bytes(cap: str) -> int:
 
 def run_child(fmt: str, args, codec_map: dict | None) -> str:
     argv = [FORMATS[fmt], "-u", str(Path(__file__).resolve()), "--child", fmt, "--day", args.day,
-            "--rows", str(args.rows), "--out", str(args.out), "--codecs", json.dumps(codec_map or {})]
+            "--rows", str(args.rows), "--out", str(args.out), "--codecs", json.dumps(codec_map or {}),
+            "--ts-target", str(args.ts_target)]
     if args.membound != "none":
         cur = slice_memory_current()
         if cur + cap_bytes(args.membound) > SLICE_LIMIT_GIB << 30:
@@ -125,18 +128,6 @@ def run_child(fmt: str, args, codec_map: dict | None) -> str:
               f"{' (over the membound cap)' if p.returncode == 137 else ''}\n{p.stderr[-4000:]}", flush=True)
         sys.exit(1)
     return p.stdout
-
-
-def col_bytes(path: Path) -> dict[str, int]:
-    import pyarrow.parquet as pq
-
-    md = pq.read_metadata(path)
-    sizes: dict[str, int] = {}
-    for rg in range(md.num_row_groups):
-        for i in range(md.num_columns):
-            c = md.row_group(rg).column(i)
-            sizes[c.path_in_schema] = sizes.get(c.path_in_schema, 0) + c.total_compressed_size
-    return sizes
 
 
 def main(args) -> int:
@@ -157,6 +148,7 @@ def main(args) -> int:
           f"T256k_rs={sizes['T256k_rs']}", flush=True)
     rc = 0
     if not ok:
+        col_bytes = _make_formats().col_bytes
         a, b = col_bytes(paths["T256k"]), col_bytes(paths["T256k_rs"])
         for c in a:
             print(f"COL_BYTES {args.day} {c} T256k={a[c]} T256k_rs={b[c]} ratio={a[c] / b[c]:.4f}", flush=True)
@@ -176,6 +168,7 @@ def parse(argv):
     ap.add_argument("--out", type=Path, default=DATA / "readset")
     ap.add_argument("--membound", default="48G", help="cap of each child, or none")
     ap.add_argument("--keep-rs", action="store_true", help="keep T256k_rs after a PASS")
+    ap.add_argument("--ts-target", type=int, default=RG, help="TS256k's row-group target (g_snapped)")
     ap.add_argument("--child", choices=list(FORMATS))
     ap.add_argument("--codecs", default="{}")
     return ap.parse_args(argv)
@@ -184,6 +177,6 @@ def parse(argv):
 if __name__ == "__main__":
     a = parse(sys.argv[1:])
     if a.child:
-        child_main(a.child, a.day, a.rows, a.out, a.codecs)
+        child_main(a.child, a.day, a.rows, a.out, a.codecs, a.ts_target)
     else:
         sys.exit(main(a))
