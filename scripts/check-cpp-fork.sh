@@ -8,7 +8,9 @@
 #
 #   scripts/check-cpp-fork.sh                 check
 #   scripts/check-cpp-fork.sh --update [SRC]  rewrite cpp/arrow/FORK.patch from the edited
-#                                             tree SRC (default target/cpp/arrow-src)
+#                                             tree SRC (default target/cpp/arrow-src); fails
+#                                             if SRC/python differs from the release
+#                                             outside python/pyarrow
 set -euo pipefail
 
 version=26.0.1
@@ -39,12 +41,24 @@ tar -xzf "$tarball" -C "$work/upstream" --strip-components=1 \
 
 if [ "${1:-}" = "--update" ]; then
     src=${2:-$root/target/cpp/arrow-src}
+    # FORK.patch records cpp/ and python/pyarrow/ only, yet build-pyarrow.sh builds the wheel
+    # from all of python/: the rest of python/ (build files) must be upstream's. Each top-level
+    # entry but pyarrow is compared (an --exclude=pyarrow would also skip pyarrow-stubs/pyarrow).
+    other=$({ ls -A "$work/upstream/python"; ls -A "$src/python"; } | sort -u | grep -vx pyarrow |
+        while IFS= read -r entry; do
+            diff -rq "$work/upstream/python/$entry" "$src/python/$entry" 2>&1 || true
+        done)
+    if [ -n "$other" ]; then
+        echo "check-cpp-fork: $src/python differs from Arrow ${version} outside python/pyarrow, which FORK.patch does not record:" >&2
+        echo "$other" >&2
+        exit 1
+    fi
     mkdir -p "$work/fork/python"
     cp -a "$src/cpp" "$work/fork/cpp"
     cp -a "$src/python/pyarrow" "$work/fork/python/pyarrow"
     cd "$work"
     : > fork.diff
-    # the two trees the fork changes; the rest of python/ (build files) is upstream's
+    # the two trees the fork changes; the rest of python/ was checked to be upstream's above
     for tree in cpp python/pyarrow; do
         status=0
         git -c core.quotepath=off diff --no-index --no-color --no-ext-diff --no-renames --full-index \

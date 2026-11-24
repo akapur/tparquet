@@ -39,7 +39,9 @@ The sha512 is the one Apache publishes next to the tarball
   the ones listed below, and (with the `thrift` compiler installed) that its change to the
   checked-in generated thrift code is what the compiler generates for its change to
   `parquet.thrift`. `scripts/check-cpp-fork.sh --update` rewrites `FORK.patch` from an edited
-  `target/cpp/arrow-src`; every change must also be listed below.
+  `target/cpp/arrow-src`, and fails if its `python/` differs from the release outside
+  `python/pyarrow/` (the wheel is built from all of `python/`); every change must also be
+  listed below.
 
 ## Design
 

@@ -154,7 +154,9 @@ in the Parquet thrift enum and its generated code, the footer conversions (`Load
 accepts exactly 20547 beyond the standard range), `Compression::PCODEC` and a
 `PcodecCodecOptions` in Arrow, the codec (`compression_pcodec.cc`, over `pcp_compress` and
 `pcp_decompress`) in Arrow's codec factory behind `ARROW_WITH_PCODEC`, the physical type as the
-type hint in the page writer, and the footer key. 15 files; the codec is the only new one.
+type hint in the page writer, and the footer key; in pyarrow (`python/pyarrow`, mostly Cython), the
+`PCODEC` enum values and the `"pcodec"` compression name for `pq.write_table` and `pa.Codec`.
+20 files (15 in `cpp/`, 5 in `python/pyarrow/`); the codec is the only new one.
 `scripts/check-cpp-fork.sh` checks the release's sha512, that the patch applies cleanly, that it
 touches exactly the files `FORK.md` lists, and that its generated thrift code is what the thrift
 compiler generates for the patched `parquet.thrift`.
