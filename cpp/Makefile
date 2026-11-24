@@ -8,6 +8,8 @@
 #   make -C cpp pyarrow      the pyarrow wheel on the fork (build-pyarrow.sh), PYTHON=interpreter
 #   make -C cpp pyarrow-venv target/cpp/venv-fork-<tag>: the wheel, pytest, numpy, polars
 #   make -C cpp pyarrow-test the tests of the fork's pyarrow (arrow/python-tests) in that venv
+#   make -C cpp tpq-query    bench/trade-store/cpp/tpq_query on the python variant's install
+#   make -C cpp tpq-query-test  its tests (test_tpq_query.py) in the fork venv
 #   make -C cpp asan         Arrow and the tests with clang, ASan and UBSan; runs the tests
 #   make -C cpp fuzz-smoke   both libFuzzer targets for FUZZ_TIME seconds each (default 60)
 #   make -C cpp mutants      the mutation check of the fork's changed functions (cpp/mutation)
@@ -38,7 +40,7 @@ COMMON := -G Ninja -DTPARQUET_READ_LIB=$(READ_LIB) -DTPARQUET_READ_INCLUDE_DIR=$
 ASAN_ENV := ASAN_OPTIONS=detect_leaks=1:abort_on_error=1:strict_string_checks=1 \
 	UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
 
-.PHONY: arrow arrow-asan arrow-python pyarrow pyarrow-venv pyarrow-test rust build test asan fuzz-build fuzz-smoke mutants install downstream \
+.PHONY: arrow arrow-asan arrow-python pyarrow pyarrow-venv pyarrow-test tpq-query tpq-query-test rust build test asan fuzz-build fuzz-smoke mutants install downstream \
 	check-fork clean
 
 arrow: rust
@@ -60,6 +62,16 @@ pyarrow-venv:
 
 pyarrow-test:
 	$(VENV)/bin/python -m pytest $(ROOT)/cpp/arrow/python-tests
+
+# the C++ query tool of P2's benchmark; links the shared Arrow install, so no vcpkg
+tpq-query:
+	cmake -S $(ROOT)/bench/trade-store/cpp -B $(T)/build-tpq-query -G Ninja \
+	  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$(T)/arrow-python/install
+	cmake --build $(T)/build-tpq-query -j $(JOBS)
+
+tpq-query-test: tpq-query
+	TPQ_QUERY=$(T)/build-tpq-query/tpq_query $(VENV)/bin/python -m pytest \
+	  $(ROOT)/bench/trade-store/cpp/test_tpq_query.py
 
 rust:
 	$(CARGO) build --release -j $(JOBS) -p tparquet-capi -p tparquet-cread
