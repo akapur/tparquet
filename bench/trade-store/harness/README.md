@@ -2,10 +2,11 @@
 
 Copied on 2026-11-22 from `~/Development/ETL/tmp/fmtbench/`: its top-level files only (every
 top-level `*.py`, `*.sh`, `*.json` and `requirements.txt`; no results, logs or summaries). The
-`smoke/` subdirectory was left out on purpose: its three scripts are one-off ETL checks that
-nothing in the copy references. This copy is now the maintained harness for
-the format's trade-store benchmarks; the ETL directory is no longer the source of truth. The
-first commit that added it is the verbatim copy, so `git log -p` shows every change since.
+`smoke/` subdirectory was left out on purpose: its three scripts were one-off checks of the
+harness's own `make_formats.py` and `writes.jsonl` (two import `make_formats` or `common`), and
+nothing in the copy references them. This copy is now the maintained harness for the format's
+trade-store benchmarks; the ETL directory is no longer the source of truth. The first commit
+that added it is the verbatim copy, so `git log -p` shows every change since.
 
 ## Paths
 
