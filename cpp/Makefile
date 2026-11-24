@@ -5,6 +5,9 @@
 #   make -C cpp build        Arrow (release) + libtparquet_read + the library, CLI and tests
 #   make -C cpp test         the tests (gtest), the C smoke test of rust/cread
 #   make -C cpp arrow-python  the Arrow build pyarrow needs (build.sh python)
+#   make -C cpp pyarrow      the pyarrow wheel on the fork (build-pyarrow.sh), PYTHON=interpreter
+#   make -C cpp pyarrow-venv target/cpp/venv-fork-<tag>: the wheel, pytest, numpy, polars
+#   make -C cpp pyarrow-test the tests of the fork's pyarrow (arrow/python-tests) in that venv
 #   make -C cpp asan         Arrow and the tests with clang, ASan and UBSan; runs the tests
 #   make -C cpp fuzz-smoke   both libFuzzer targets for FUZZ_TIME seconds each (default 60)
 #   make -C cpp mutants      the mutation check of the fork's changed functions (cpp/mutation)
@@ -17,6 +20,12 @@ FUZZ_TIME ?= 60
 CARGO ?= cargo
 READ_LIB := $(ROOT)/target/release/libtparquet_read.so
 READ_INC := $(ROOT)/rust/cread/include
+# the pyarrow wheel: the interpreter it is built for, its tag (cp314) and the wheel's version,
+# whose single definition is in build-pyarrow.sh
+PYTHON ?= $(shell uv python find 3.14)
+PYTAG = $(shell $(PYTHON) -c 'import sys; print(f"cp{sys.version_info[0]}{sys.version_info[1]}")')
+PYARROW_VERSION := $(shell sed -n 's/^version=//p' arrow/build-pyarrow.sh)
+VENV = $(T)/venv-fork-$(PYTAG)
 # Every C/C++ dependency (gtest included) comes from vcpkg in manifest mode (vcpkg.json).
 # vcpkg builds ports with the cmake it pins, not the system's (cmake 4.5 fails boost-locale)
 export VCPKG_FORCE_DOWNLOADED_BINARIES := 1
@@ -29,7 +38,7 @@ COMMON := -G Ninja -DTPARQUET_READ_LIB=$(READ_LIB) -DTPARQUET_READ_INCLUDE_DIR=$
 ASAN_ENV := ASAN_OPTIONS=detect_leaks=1:abort_on_error=1:strict_string_checks=1 \
 	UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
 
-.PHONY: arrow arrow-asan arrow-python rust build test asan fuzz-build fuzz-smoke mutants install downstream \
+.PHONY: arrow arrow-asan arrow-python pyarrow pyarrow-venv pyarrow-test rust build test asan fuzz-build fuzz-smoke mutants install downstream \
 	check-fork clean
 
 arrow: rust
@@ -40,6 +49,17 @@ arrow-asan: rust
 
 arrow-python: rust
 	JOBS=$(JOBS) arrow/build.sh python
+
+pyarrow: arrow-python
+	JOBS=$(JOBS) arrow/build-pyarrow.sh $(PYTHON)
+
+pyarrow-venv:
+	uv venv --clear --python $(PYTHON) $(VENV)
+	uv pip install --python $(VENV)/bin/python $(T)/wheels/pyarrow-$(PYARROW_VERSION)-$(PYTAG)-*.whl \
+	  pytest numpy==2.5.4 polars==2.1.0
+
+pyarrow-test:
+	$(VENV)/bin/python -m pytest $(ROOT)/cpp/arrow/python-tests
 
 rust:
 	$(CARGO) build --release -j $(JOBS) -p tparquet-capi -p tparquet-cread

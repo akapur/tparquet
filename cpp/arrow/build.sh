@@ -37,7 +37,7 @@ case "$variant" in
     python) flags=(-DCMAKE_BUILD_TYPE=Release)
            extra=(-DARROW_COMPUTE=ON -DARROW_CSV=ON -DARROW_JSON=ON -DARROW_DATASET=ON
                   -DARROW_ACERO=ON -DARROW_FILESYSTEM=ON -DARROW_JEMALLOC=ON
-                  -DARROW_WITH_RE2=ON -DARROW_WITH_UTF8PROC=ON) ;;
+                  -DARROW_WITH_RE2=ON -DARROW_WITH_UTF8PROC=ON -DARROW_RPATH_ORIGIN=ON) ;;
     asan) flags=(-DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
                  -DARROW_USE_ASAN=ON -DARROW_USE_UBSAN=ON -DARROW_USE_COVERAGE=ON) ;;
     *) echo "build: unknown variant $variant (release|asan|python)" >&2; exit 2 ;;

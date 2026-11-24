@@ -27,7 +27,13 @@ The sha512 is the one Apache publishes next to the tarball
   into `target/cpp/arrow-<variant>/install`. `asan` is clang with ASan, UBSan and
   SanitizerCoverage. `python` is `release` plus compute, CSV, JSON, dataset, Acero, filesystem,
   jemalloc (fetched by Arrow's bundled-dependency mechanism), RE2 and utf8proc, for the pyarrow
-  build.
+  build, with `-DARROW_RPATH_ORIGIN=ON`: each library gets a `$ORIGIN` RUNPATH, so inside the
+  wheel `libarrow_dataset.so` finds `libparquet.so` and `libarrow_acero.so` next to it.
+- `build-pyarrow.sh PYTHON` builds a pyarrow wheel (version `26.0.1+tparquet.N`) from the fork's
+  `python/` against `target/cpp/arrow-python/install`, with the Arrow libraries bundled into the
+  wheel, into `target/cpp/wheels/`. It builds in a fresh copy, `target/cpp/pyarrow-build/<tag>/src`,
+  so `target/cpp/arrow-src` stays a clean patched tree. `make -C cpp pyarrow`, `pyarrow-venv`
+  (`target/cpp/venv-fork-<tag>`) and `pyarrow-test` (`python-tests/`) wrap it.
 - `scripts/check-cpp-fork.sh` downloads and verifies the release, checks that this file
   records its sha512, that `FORK.patch` applies cleanly, that the files it changes are exactly
   the ones listed below, and (with the `thrift` compiler installed) that its change to the
