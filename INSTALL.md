@@ -109,7 +109,7 @@ Windows: the Visual Studio C++ Build Tools (the rustup installer sets them up).
 | Go | Go 1.25 or later from <https://go.dev/dl/>, with cgo enabled (the default when a C compiler is on `PATH`) |
 | Java, Spark | JDK 21 (for example Eclipse Temurin) and Maven 3.9 or later |
 | Trino | JDK 21 and JDK 25, Maven 3.9 or later |
-| C++ | the Ubuntu 24.04 packages listed under [C++](#c) |
+| C++ | the Ubuntu 24.04 build tools listed under [C++](#c), and a full-clone [vcpkg](https://github.com/microsoft/vcpkg) checkout for the C/C++ libraries |
 
 On macOS, Homebrew has all of them: `brew install python go openjdk@21 maven uv`.
 

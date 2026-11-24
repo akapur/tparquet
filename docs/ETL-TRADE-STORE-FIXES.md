@@ -67,6 +67,9 @@ Settled with the user on 2026-11-22:
   pinned to Arrow 26.0.1's `versions.txt` where vcpkg has the version, for every `cpp/` build.
   Arrow's `BUNDLED` mode was the alternative; vcpkg also covers our tests and keeps the pins in
   this repo. CI still uses apt until it is moved (P1 plan, out of scope).
+- **The wheel stays `26.0.1+tparquet.1` until one leaves the branch** (settled 2026-11-24).
+  A patch change before then rebuilds `.1` in place; `+tparquet.N` is bumped once a wheel has
+  been used outside the branch that built it.
 - **Spinpool only, recordsize 4M**; NVMe is not measured. A recordsize sweep comes later.
 - **Targets are relative to the same run** (stock pyarrow on Z256k, interleaved), not the
   absolute numbers below.

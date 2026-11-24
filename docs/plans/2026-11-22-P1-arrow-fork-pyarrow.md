@@ -107,7 +107,9 @@ rey: 251 GiB, no swap; all of the user's sessions together are capped at 200G
   `SETUPTOOLS_SCM_PRETEND_VERSION=26.0.1+tparquet.1`. The wheel goes to
   `target/cpp/wheels/`. The make target is `make -C cpp pyarrow PYTHON=...`; `PYTHON`
   defaults to `$(uv python find 3.14)`. The local version `+tparquet.N` is bumped by hand when the
-  patch changes.
+  patch changes after a wheel has been used outside the branch that built it; until then a
+  patch change rebuilds `+tparquet.1` in place (settled with the user on 2026-11-24: Task 3
+  changed the patch, no wheel had left the branch, and P2's precondition names `.1`).
 - **D4. The fork venv.** `target/cpp/venv-fork-<python-tag>`: the wheel plus `pytest`,
   `numpy==2.5.4`, `polars==2.1.0`, created by `make -C cpp pyarrow-venv PYTHON=...`. P2 uses
   it.

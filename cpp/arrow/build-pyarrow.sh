@@ -8,7 +8,8 @@
 # The build never touches target/cpp/arrow-src, which stays a clean patched tree for
 # `check-cpp-fork.sh --update`: it copies arrow-src/python to a fresh
 # target/cpp/pyarrow-build/<python-tag>/src and builds there. Bump the local version
-# (+tparquet.N) by hand when the patch changes.
+# (+tparquet.N) by hand when the patch changes after a wheel has been used outside the
+# branch that built it; before that, a patch change rebuilds the same version in place.
 set -euo pipefail
 
 version=26.0.1+tparquet.1
