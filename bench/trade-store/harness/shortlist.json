@@ -1,0 +1,568 @@
+{
+  "Z": {
+    "spec": {
+      "lib": "pyarrow",
+      "level": 9,
+      "rg": 1048576,
+      "delta": false,
+      "dict": "all",
+      "page": 1048576,
+      "page_index": true,
+      "encodings": {
+        "sip_timestamp": "DELTA_BINARY_PACKED",
+        "sequence_number": "DELTA_BINARY_PACKED",
+        "participant_timestamp": "BYTE_STREAM_SPLIT",
+        "price_e6": "PLAIN",
+        "exchange": "BYTE_STREAM_SPLIT",
+        "condition_tte_reason": "BYTE_STREAM_SPLIT",
+        "condition_trade_detail": "BYTE_STREAM_SPLIT"
+      }
+    },
+    "zsel_vs_z9o_delta": {
+      "variant": "zsel",
+      "root": "z9o_delta",
+      "size": 1326687024,
+      "root_size": 1430630223,
+      "decode": 0.4067381920031039,
+      "root_decode": 0.38827720801054966,
+      "write_s": 61.240132598002674,
+      "root_write_s": 74.7234645569988,
+      "size_ok": true,
+      "decode_ok": true,
+      "write_ok": true,
+      "passed": true
+    },
+    "knobs": {
+      "pg8m": {
+        "variant": "z9o_pg8m",
+        "root": "z9o",
+        "size": 1642083007,
+        "root_size": 1618918315,
+        "decode": 0.6171944090019679,
+        "root_decode": 0.3985052140051266,
+        "write_s": 92.41450138100481,
+        "root_write_s": 101.61618340099812,
+        "size_ok": false,
+        "decode_ok": false,
+        "write_ok": true,
+        "passed": false
+      },
+      "nopi": {
+        "variant": "z9o_nopi",
+        "root": "z9o",
+        "size": 1618647501,
+        "root_size": 1618918315,
+        "decode": 0.40920261600695085,
+        "root_decode": 0.3985052140051266,
+        "write_s": 97.74160113300604,
+        "root_write_s": 101.61618340099812,
+        "size_ok": false,
+        "decode_ok": true,
+        "write_ok": true,
+        "passed": false
+      },
+      "level15": {
+        "variant": "z15o",
+        "root": "z9o",
+        "size": 1639447183,
+        "root_size": 1618918315,
+        "decode": 0.4060477769962745,
+        "root_decode": 0.3985052140051266,
+        "write_s": 325.98534457599453,
+        "root_write_s": 101.61618340099812,
+        "size_ok": false,
+        "decode_ok": true,
+        "write_ok": true,
+        "passed": false
+      }
+    },
+    "columns": {
+      "ticker": {
+        "bytes": {
+          "dict": 264911,
+          "bss": 427875,
+          "delta": 692383
+        },
+        "min": 264911,
+        "choice": "dict"
+      },
+      "sip_timestamp": {
+        "bytes": {
+          "dict": 496143437,
+          "plain": 465026900,
+          "bss": 433293542,
+          "delta": 412633976
+        },
+        "min": 412633976,
+        "choice": "delta"
+      },
+      "sequence_number": {
+        "bytes": {
+          "dict": 194341178,
+          "plain": 164785883,
+          "bss": 118144431,
+          "delta": 89569485
+        },
+        "min": 89569485,
+        "choice": "delta"
+      },
+      "participant_timestamp": {
+        "bytes": {
+          "dict": 391605418,
+          "plain": 364512329,
+          "bss": 324730301,
+          "delta": 427021538
+        },
+        "min": 324730301,
+        "choice": "bss"
+      },
+      "trf_timestamp": {
+        "bytes": {
+          "dict": 143367142,
+          "plain": 155561347,
+          "bss": 145580058,
+          "delta": 208602272
+        },
+        "min": 143367142,
+        "choice": "dict"
+      },
+      "price_e6": {
+        "bytes": {
+          "dict": 145274724,
+          "plain": 116442974,
+          "bss": 151823893,
+          "delta": 161457855
+        },
+        "min": 116442974,
+        "choice": "plain"
+      },
+      "size_e6": {
+        "bytes": {
+          "dict": 134948029,
+          "plain": 176093026,
+          "bss": 277928277,
+          "delta": 343959037
+        },
+        "min": 134948029,
+        "choice": "dict"
+      },
+      "exchange": {
+        "bytes": {
+          "dict": 41782639,
+          "plain": 47629854,
+          "bss": 35237978,
+          "delta": 60109114
+        },
+        "min": 35237978,
+        "choice": "bss"
+      },
+      "trf": {
+        "bytes": {
+          "dict": 16590645,
+          "plain": 26044662,
+          "bss": 18364603,
+          "delta": 33857585
+        },
+        "min": 16590645,
+        "choice": "dict"
+      },
+      "tape": {
+        "bytes": {
+          "dict": 218457,
+          "plain": 294187,
+          "bss": 294895,
+          "delta": 326503
+        },
+        "min": 218457,
+        "choice": "dict"
+      },
+      "correction": {
+        "bytes": {
+          "dict": 214434,
+          "plain": 263260,
+          "bss": 262676,
+          "delta": 318334
+        },
+        "min": 214434,
+        "choice": "dict"
+      },
+      "condition_settlement": {
+        "bytes": {
+          "dict": 226577,
+          "plain": 277054,
+          "bss": 275077,
+          "delta": 342570
+        },
+        "min": 226577,
+        "choice": "dict"
+      },
+      "condition_tte_reason": {
+        "bytes": {
+          "dict": 19075805,
+          "plain": 24870200,
+          "bss": 17734528,
+          "delta": 27993596
+        },
+        "min": 17734528,
+        "choice": "bss"
+      },
+      "condition_hours_or_sold": {
+        "bytes": {
+          "dict": 307320,
+          "plain": 379824,
+          "bss": 369975,
+          "delta": 562249
+        },
+        "min": 307320,
+        "choice": "dict"
+      },
+      "condition_trade_detail": {
+        "bytes": {
+          "dict": 18816011,
+          "plain": 27403239,
+          "bss": 18477274,
+          "delta": 29705591
+        },
+        "min": 18477274,
+        "choice": "bss"
+      },
+      "unparsed_1": {
+        "bytes": {
+          "dict": 197524,
+          "plain": 247323,
+          "bss": 247323,
+          "delta": 259222
+        },
+        "min": 197524,
+        "choice": "dict"
+      },
+      "unparsed_2": {
+        "bytes": {
+          "dict": 197524,
+          "plain": 247323,
+          "bss": 247323,
+          "delta": 259222
+        },
+        "min": 197524,
+        "choice": "dict"
+      },
+      "unparsed_3": {
+        "bytes": {
+          "dict": 197524,
+          "plain": 247323,
+          "bss": 247323,
+          "delta": 259222
+        },
+        "min": 197524,
+        "choice": "dict"
+      },
+      "unparsed_4": {
+        "bytes": {
+          "dict": 197524,
+          "plain": 247323,
+          "bss": 247323,
+          "delta": 259222
+        },
+        "min": 197524,
+        "choice": "dict"
+      }
+    }
+  },
+  "Z256k": {
+    "spec": {
+      "lib": "pyarrow",
+      "level": 9,
+      "rg": 262144,
+      "delta": false,
+      "dict": "all",
+      "page": 1048576,
+      "page_index": true,
+      "encodings": {
+        "sip_timestamp": "DELTA_BINARY_PACKED",
+        "sequence_number": "DELTA_BINARY_PACKED",
+        "participant_timestamp": "BYTE_STREAM_SPLIT",
+        "trf_timestamp": "BYTE_STREAM_SPLIT",
+        "price_e6": "PLAIN",
+        "exchange": "BYTE_STREAM_SPLIT",
+        "condition_tte_reason": "BYTE_STREAM_SPLIT",
+        "condition_trade_detail": "BYTE_STREAM_SPLIT"
+      }
+    },
+    "zsel_vs_Z256k_v1": {
+      "variant": "zsel_256k",
+      "root": "Z256k_v1",
+      "size": 1328357703,
+      "root_size": 1525152428,
+      "decode": 0.3676527130010072,
+      "root_decode": 0.41489943099441007,
+      "write_s": 63.320255470011034,
+      "root_write_s": 74.24507242499385,
+      "size_ok": true,
+      "decode_ok": true,
+      "write_ok": true,
+      "passed": true
+    },
+    "columns": {
+      "ticker": {
+        "bytes": {
+          "dict": 292826,
+          "bss": 444261,
+          "delta": 714757
+        },
+        "min": 292826,
+        "choice": "dict"
+      },
+      "sip_timestamp": {
+        "bytes": {
+          "dict": 588583046,
+          "plain": 465041919,
+          "bss": 433381248,
+          "delta": 412669418
+        },
+        "min": 412669418,
+        "choice": "delta"
+      },
+      "sequence_number": {
+        "bytes": {
+          "dict": 281983918,
+          "plain": 164800085,
+          "bss": 118278298,
+          "delta": 89610055
+        },
+        "min": 89610055,
+        "choice": "delta"
+      },
+      "participant_timestamp": {
+        "bytes": {
+          "dict": 471936175,
+          "plain": 364525834,
+          "bss": 324819041,
+          "delta": 427027715
+        },
+        "min": 324819041,
+        "choice": "bss"
+      },
+      "trf_timestamp": {
+        "bytes": {
+          "dict": 155186132,
+          "plain": 155590130,
+          "bss": 145617071,
+          "delta": 208640087
+        },
+        "min": 145617071,
+        "choice": "bss"
+      },
+      "price_e6": {
+        "bytes": {
+          "dict": 148453805,
+          "plain": 116482354,
+          "bss": 151845184,
+          "delta": 161511291
+        },
+        "min": 116482354,
+        "choice": "plain"
+      },
+      "size_e6": {
+        "bytes": {
+          "dict": 132877028,
+          "plain": 176231488,
+          "bss": 277989624,
+          "delta": 344100230
+        },
+        "min": 132877028,
+        "choice": "dict"
+      },
+      "exchange": {
+        "bytes": {
+          "dict": 41820127,
+          "plain": 47649833,
+          "bss": 35262428,
+          "delta": 60158775
+        },
+        "min": 35262428,
+        "choice": "bss"
+      },
+      "trf": {
+        "bytes": {
+          "dict": 16635219,
+          "plain": 26073104,
+          "bss": 18386449,
+          "delta": 33940780
+        },
+        "min": 16635219,
+        "choice": "dict"
+      },
+      "tape": {
+        "bytes": {
+          "dict": 239702,
+          "plain": 307997,
+          "bss": 309428,
+          "delta": 339788
+        },
+        "min": 239702,
+        "choice": "dict"
+      },
+      "correction": {
+        "bytes": {
+          "dict": 235592,
+          "plain": 276109,
+          "bss": 275557,
+          "delta": 331521
+        },
+        "min": 235592,
+        "choice": "dict"
+      },
+      "condition_settlement": {
+        "bytes": {
+          "dict": 246444,
+          "plain": 289920,
+          "bss": 287921,
+          "delta": 355420
+        },
+        "min": 246444,
+        "choice": "dict"
+      },
+      "condition_tte_reason": {
+        "bytes": {
+          "dict": 18744752,
+          "plain": 24901409,
+          "bss": 17755860,
+          "delta": 28052334
+        },
+        "min": 17755860,
+        "choice": "bss"
+      },
+      "condition_hours_or_sold": {
+        "bytes": {
+          "dict": 322051,
+          "plain": 392942,
+          "bss": 382884,
+          "delta": 575292
+        },
+        "min": 322051,
+        "choice": "dict"
+      },
+      "condition_trade_detail": {
+        "bytes": {
+          "dict": 19046008,
+          "plain": 27425511,
+          "bss": 18498831,
+          "delta": 29777053
+        },
+        "min": 18498831,
+        "choice": "bss"
+      },
+      "unparsed_1": {
+        "bytes": {
+          "dict": 216616,
+          "plain": 260199,
+          "bss": 260199,
+          "delta": 272209
+        },
+        "min": 216616,
+        "choice": "dict"
+      },
+      "unparsed_2": {
+        "bytes": {
+          "dict": 216616,
+          "plain": 260199,
+          "bss": 260199,
+          "delta": 272209
+        },
+        "min": 216616,
+        "choice": "dict"
+      },
+      "unparsed_3": {
+        "bytes": {
+          "dict": 216616,
+          "plain": 260199,
+          "bss": 260199,
+          "delta": 272209
+        },
+        "min": 216616,
+        "choice": "dict"
+      },
+      "unparsed_4": {
+        "bytes": {
+          "dict": 216616,
+          "plain": 260199,
+          "bss": 260199,
+          "delta": 272209
+        },
+        "min": 216616,
+        "choice": "dict"
+      }
+    }
+  },
+  "T256k": {
+    "spec": {
+      "lib": "tparquet",
+      "rg": 262144,
+      "base": "zstd(9)",
+      "level": 8,
+      "policy": "auto",
+      "page_rows": null,
+      "page_bytes": null,
+      "dict": null,
+      "stats": null
+    },
+    "knobs": {
+      "pg64k": {
+        "variant": "tpq_256k_pg64k",
+        "root": "tpq_256k",
+        "size": 1138989721,
+        "root_size": 1142325732,
+        "decode": 0.8398995739989914,
+        "root_decode": 0.6721119029971305,
+        "write_s": 40.4459764159983,
+        "root_write_s": 48.15946131599776,
+        "size_ok": false,
+        "decode_ok": false,
+        "write_ok": true,
+        "passed": false
+      },
+      "pg256k": {
+        "variant": "tpq_256k_pg256k",
+        "root": "tpq_256k",
+        "size": 1147139575,
+        "root_size": 1142325732,
+        "decode": 0.9171724299958441,
+        "root_decode": 0.6721119029971305,
+        "write_s": 41.17306342300435,
+        "root_write_s": 48.15946131599776,
+        "size_ok": false,
+        "decode_ok": false,
+        "write_ok": true,
+        "passed": false
+      },
+      "tdict": {
+        "variant": "tpq_256k_tdict",
+        "root": "tpq_256k",
+        "size": 1143388912,
+        "root_size": 1142325732,
+        "decode": 0.6798050299985334,
+        "root_decode": 0.6721119029971305,
+        "write_s": 46.33467733199359,
+        "root_write_s": 48.15946131599776,
+        "size_ok": false,
+        "decode_ok": true,
+        "write_ok": true,
+        "passed": false
+      },
+      "chunkstats": {
+        "variant": "tpq_256k_chunkstats",
+        "root": "tpq_256k",
+        "size": 1140522944,
+        "root_size": 1142325732,
+        "decode": 0.6641481449914863,
+        "root_decode": 0.6721119029971305,
+        "write_s": 48.20394267399388,
+        "root_write_s": 48.15946131599776,
+        "size_ok": false,
+        "decode_ok": true,
+        "write_ok": true,
+        "passed": false
+      }
+    }
+  }
+}

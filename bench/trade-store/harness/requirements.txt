@@ -1,0 +1,6 @@
+maturin==1.16.0
+numpy==2.5.4
+pcodec==1.1.0
+polars==2.1.0
+polars-runtime-32==2.1.0
+pyarrow==26.0.1

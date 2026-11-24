@@ -1,0 +1,78 @@
+#!/bin/bash
+# usage: [DAYS=d1,d2] [SUFFIX=-x] [REPS=rounds, default 5] [FMTS/QUERIES/READERS=...] run_bench.sh hdd|nvme RS...
+# Cold reads under primarycache=metadata; the caller wraps this script in membound.
+set -euo pipefail
+B=/home/ashwin/Development/ETL/tmp/fmtbench
+PY=/home/ashwin/tmp/fmtbench-venv/bin/python
+TB=/home/ashwin/tmp/tparq-bench
+GAP_MIN=6442450944
+readset_fmts=(base Z Z256k T256k S256k PT TS256k)
+storage=$1
+shift
+case $storage in
+hdd)
+    DS=spinpool/DATA/ubuntu_abebi5/bench MOUNT=/bench/hdd POOL=spinpool DISKS=sda,sdb,sdc,sdd,sde,sdf,sdg
+    ;;
+nvme)
+    DS=rpool/bench MOUNT=/bench/nvme POOL=rpool DISKS=nvme0n1,nvme1n1
+    ;;
+*)
+    echo "STORAGE must be hdd or nvme" >&2
+    exit 2
+    ;;
+esac
+for prop in compression atime; do
+    v=$(sudo -n zfs get -H -o value $prop $DS)
+    [[ $v == off ]] || {
+        echo "$DS $prop=$v, expected off" >&2
+        exit 1
+    }
+done
+IFS=, read -r -a days <<<"${DAYS:-2026-10-26,2018-06-13}"
+declare -A K
+copies=""
+max_k=0
+for day in "${days[@]}"; do
+    s=0
+    for fmt in "${readset_fmts[@]}"; do
+        s=$((s + $(stat -c %s "$TB/readset/$day.$fmt.parquet")))
+    done
+    K[$day]=$(((3 * GAP_MIN + s - 1) / s + 1))
+    copies+="${copies:+,}$day:${K[$day]}"
+    if ((${K[$day]} > max_k)); then max_k=${K[$day]}; fi
+    echo "=== $day: read set $s bytes, $((${K[$day]} * s)) bytes in ${K[$day]} copies"
+done
+sudo -n zfs set primarycache=metadata $DS
+dir=""
+cleanup() {
+    [[ -n $dir ]] && rm -rf "$dir"
+    sudo -n zfs set recordsize=1M $DS
+}
+trap cleanup EXIT
+for rs in "$@"; do
+    sudo -n zfs set recordsize=$rs $DS
+    dir=$MOUNT/rs$rs
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    echo "=== $storage recordsize $rs writing copies $copies $(date +%T)"
+    # D2 write order: readbench.py derives each copy's initial gap from it.
+    for ((j = 0; j < max_k; j++)); do
+        for day in "${days[@]}"; do
+            if ((j >= ${K[$day]})); then continue; fi
+            for fmt in "${readset_fmts[@]}"; do
+                # dd, not cp: cp within rpool block-clones the cached source blocks (D2).
+                dd if="$TB/readset/$day.$fmt.parquet" of="$dir/$day.$fmt.c$j.parquet" bs=8M status=none
+            done
+        done
+    done
+    dd if=/dev/urandom of="$dir/filler.bin" bs=8M count=$((GAP_MIN / (8 << 20))) iflag=fullblock status=none
+    sync
+    sudo -n zpool sync $POOL
+    echo "=== $storage recordsize $rs $(date +%T)"
+    OMP_NUM_THREADS=64 POLARS_MAX_THREADS=64 DISKS=$DISKS DATASET=$DS COPIES=$copies DAYS=${DAYS:-2026-10-26,2018-06-13} \
+        $PY -u $B/readbench.py "$dir" "$storage-$rs${SUFFIX:-}"
+    rm -rf "$dir"
+    dir=""
+done
+sudo -n zfs set recordsize=1M $DS
+echo "recordsize=$(sudo -n zfs get -H -o value recordsize $DS) primarycache=$(sudo -n zfs get -H -o value primarycache $DS)"
