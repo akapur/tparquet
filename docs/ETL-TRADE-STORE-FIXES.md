@@ -63,6 +63,10 @@ Settled with the user on 2026-11-22:
 - **No portable wheel.** Build on rey for the newest CPython 3.14 and rebuild for new releases;
   obiwan and yoda (Ubuntu 24.04, glibc 2.39) get it after their move to 26.04. How ETL pins it
   is ETL's decision when it adopts the wheel (per-host builds and hash pins conflict).
+- **C/C++ dependencies come from vcpkg** (settled 2026-11-24), not apt: `cpp/vcpkg.json`,
+  pinned to Arrow 26.0.1's `versions.txt` where vcpkg has the version, for every `cpp/` build.
+  Arrow's `BUNDLED` mode was the alternative; vcpkg also covers our tests and keeps the pins in
+  this repo. CI still uses apt until it is moved (P1 plan, out of scope).
 - **Spinpool only, recordsize 4M**; NVMe is not measured. A recordsize sweep comes later.
 - **Targets are relative to the same run** (stock pyarrow on Z256k, interleaved), not the
   absolute numbers below.
