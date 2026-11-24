@@ -19,6 +19,8 @@ Every path is an environment variable with a default:
 | `PY_STOCK` | `target/bench/venv-stock-cp314/bin/python` | stock pyarrow 26.0.1 (`make -C bench/trade-store venv-stock`) |
 | `PY_FORK` | `target/cpp/venv-fork-cp314/bin/python` | the forked pyarrow (`make -C cpp pyarrow-venv`) |
 | `TPQ_QUERY` | `target/cpp/build-tpq-query/tpq_query` | the C++ query tool (`make -C cpp tpq-query`) |
+| `MASSIVE` | `~/Development/ETL/tmp/massive/trades_v1` | the Massive trade CSVs `<day>.csv.gz`, read by `make_reference.py` and `test_make_reference.py` |
+| `ETL_PY` | `~/Development/ETL/.venv/bin/python` | ETL's own venv, run read-only by `test_make_reference.py` to check the snapshot against ETL's output |
 
 `PY_FORK` and `TPQ_QUERY` are used by the gate's readers
 (`docs/plans/2026-11-22-P2-trade-store-gate.md`, Task 5).
@@ -26,8 +28,8 @@ Every path is an environment variable with a default:
 ## The reference table R and the encoded table E
 
 `make_reference.py DAY` (stock venv) runs the ETL snapshot (`../etl_snapshot/`, ETL commit
-`1bed4bbf`) on the Massive CSV `MASSIVE/<DAY>.csv.gz` (default
-`~/Development/ETL/tmp/massive/trades_v1`) and writes two uncompressed Arrow IPC files to `DATA`:
+`1bed4bbf`) on the Massive CSV `MASSIVE/<DAY>.csv.gz` and writes two uncompressed Arrow IPC files
+to `DATA`:
 
 - `<day>.R.arrow`, **R**: ETL's output as is. Every column is not null, `ticker` is `string`,
   `sip_timestamp`, `participant_timestamp` and `trf_timestamp` are `timestamp[ns, tz=UTC]`, and
