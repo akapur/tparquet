@@ -71,8 +71,12 @@ rey: 251 GiB, no swap; all of the user's sessions together are capped at 200G
 
 - **D1. The build variant.** `cpp/arrow/build.sh python` is `release` plus `-DARROW_COMPUTE=ON
   -DARROW_CSV=ON -DARROW_JSON=ON -DARROW_DATASET=ON -DARROW_ACERO=ON -DARROW_FILESYSTEM=ON
-  -DARROW_JEMALLOC=ON -DARROW_WITH_RE2=ON -DARROW_WITH_UTF8PROC=ON`, installed in
-  `target/cpp/arrow-python/install`. jemalloc because stock pyarrow wheels default to it on
+  -DARROW_JEMALLOC=ON -DARROW_WITH_RE2=ON -DARROW_WITH_UTF8PROC=ON -DARROW_RPATH_ORIGIN=ON`,
+  installed in `target/cpp/arrow-python/install`. `ARROW_RPATH_ORIGIN` gives each Arrow library
+  a `$ORIGIN` RUNPATH, so inside the wheel `libarrow_dataset.so` finds `libparquet.so` and
+  `libarrow_acero.so` next to it; without it `import pyarrow.dataset` fails with
+  `LD_LIBRARY_PATH` unset (found 2026-11-24 in Task 2; upstream's
+  `ci/scripts/python_wheel_xlinux_build.sh` sets the same flag). jemalloc because stock pyarrow wheels default to it on
   Linux: P2 compares against stock pyarrow, so the allocator must match. jemalloc is fetched by
   Arrow's own bundled-dependency mechanism (version and checksum pinned by Arrow; Arrow defaults
   `jemalloc_SOURCE` to `BUNDLED` in every dependency mode); every other dependency comes from
@@ -263,8 +267,10 @@ so; the checks below are the test.
 
 - **Tier** — opus + medium (T4)
 
-Files: `cpp/arrow/build-pyarrow.sh` (new), `cpp/Makefile`, `cpp/arrow/FORK.md` (a bullet for
-`build-pyarrow.sh` next to `build.sh`'s), `cpp/arrow/python-tests/test_read.py` (new),
+Files: `cpp/arrow/build-pyarrow.sh` (new), `cpp/Makefile`, `cpp/arrow/build.sh` (the `python)`
+arm gains `-DARROW_RPATH_ORIGIN=ON`, D1), `cpp/arrow/FORK.md` (a bullet for
+`build-pyarrow.sh` next to `build.sh`'s, and the `python` variant's flag list),
+`cpp/arrow/python-tests/test_import.py` (new), `cpp/arrow/python-tests/test_read.py` (new),
 `cpp/arrow/python-tests/conftest.py` (new).
 
 Reading needs no Cython change: the C++ reader finds the codec. This task proves that before
@@ -285,14 +291,27 @@ the patch exists.
    `pyarrow` depends on `arrow-python`.
 3. Build: `membound 64G make -C cpp pyarrow` in the background, then
    `membound 8G make -C cpp pyarrow-venv`.
-4. Run the tests in the fork venv: `membound 8G target/cpp/venv-fork-<tag>/bin/python -m pytest
+4. The wheel's Arrow libraries need a `$ORIGIN` RUNPATH (D1, found in this task's first
+   attempt on 2026-11-24). Test first: `test_import.py` runs, in a subprocess whose environment
+   has no `LD_LIBRARY_PATH`, `sys.executable -c "import pyarrow.dataset, pyarrow.acero,
+   pyarrow.parquet, pyarrow.compute"` and asserts exit 0. Run it in the fork venv built from the
+   first attempt's wheel and see it fail with `libparquet.so.2600: cannot open shared object
+   file`. Then add `-DARROW_RPATH_ORIGIN=ON` to the `python)` arm, `rm -rf
+   target/cpp/arrow-python/build target/cpp/arrow-python/install` (a flag change needs a fresh
+   configure: `build.sh` configures only when `build.ninja` is missing), and rebuild:
+   `membound 64G make -C cpp pyarrow` (rebuilds `arrow-python` first) and
+   `membound 8G make -C cpp pyarrow-venv`, in the background. `readelf -d
+   target/cpp/arrow-python/install/lib/libarrow_dataset.so | grep -E 'RUNPATH|RPATH'` shows
+   `$ORIGIN`.
+5. Run the tests in the fork venv: `membound 8G target/cpp/venv-fork-<tag>/bin/python -m pytest
    cpp/arrow/python-tests`. Add a make target `pyarrow-test` that does this.
 
 **Done when:** `target/cpp/wheels/pyarrow-26.0.1+tparquet.1-cp314-*.whl` exists; in the fork
 venv `python -c "import pyarrow, pyarrow.dataset, pyarrow.parquet; print(pyarrow.__version__)"`
 prints `26.0.1+tparquet.1` with `LD_LIBRARY_PATH` unset; `ldd` of the venv's
 `pyarrow/lib*.so` resolves `libarrow.so` inside the venv; `make -C cpp pyarrow-test` passes;
-`git status` shows `target/cpp/arrow-src` unchanged (`scripts/check-cpp-fork.sh` passes).
+`git status` shows `target/cpp/arrow-src` unchanged (`scripts/check-cpp-fork.sh` passes);
+`make -C cpp build test` still passes (Task 1's `release` variant is untouched by the flag).
 
 ## Task 3 — The Cython patch: write PCODEC from Python
 
