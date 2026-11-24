@@ -18,5 +18,6 @@ build, from the Massive CSVs (`docs/plans/2026-11-22-P2-trade-store-gate.md`, D3
 - **E** (`<day>.E.arrow`): `encode_offsets(R)` (`harness/common.py`), where
   `participant_timestamp` and `trf_timestamp` are `int64` `sip_timestamp − v`, with no special
   case for 0. It is lossless: `decode_offsets(E) == R`. The gate files are written from E.
- ETL's own tests remain the authority on the
-transform; `harness/test_make_reference.py` checks that this copy matches ETL's output on a slice.
+
+ETL's own tests remain the authority on the transform; `harness/test_make_reference.py` checks that
+this copy matches ETL's output on a slice.
