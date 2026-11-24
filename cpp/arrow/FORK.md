@@ -9,7 +9,7 @@ over the verified source release:
 | upstream | Apache Arrow 26.0.1, `apache-arrow-26.0.1.tar.gz` |
 | source | `https://dlcdn.apache.org/arrow/arrow-26.0.1/apache-arrow-26.0.1.tar.gz` |
 | sha512 | `2ee7efc6ae5b1a2d2c4f2daa52110d16d2e64c02f27f341b462459341528bdcdc796c043c4834baa80dbcb4bac0219d1c705741485973e9207656124f83e74dd` |
-| patch | `FORK.patch`: the complete diff of `cpp/`, 15 files |
+| patch | `FORK.patch`: the complete diff of `cpp/` and `python/pyarrow/`, 20 files (15 and 5) |
 
 The sha512 is the one Apache publishes next to the tarball
 (`apache-arrow-26.0.1.tar.gz.sha512`).
@@ -76,6 +76,18 @@ page writer passes it in a `PcodecCodecOptions` (a `CodecOptions` subclass, like
 | `cpp/src/arrow/util/config.h.cmake` | | `#cmakedefine ARROW_WITH_PCODEC` | the build switch |
 | `cpp/cmake_modules/DefineOptions.cmake` | | option `ARROW_WITH_PCODEC` (off) | the build switch |
 | `cpp/src/arrow/CMakeLists.txt` | `ARROW_UTIL_SRCS`, the util targets | `compression_pcodec.cc`; include dir `TPARQUET_CAPI_INCLUDE_DIR`, link `TPARQUET_CAPI_LIB` | the C ABI |
+| `python/pyarrow/includes/libparquet.pxd` | `enum ParquetCompression` | `ParquetCompression_PCODEC` | Cython sees only the enum values it declares |
+| `python/pyarrow/includes/libarrow.pxd` | `enum CCompressionType` | `CCompressionType_PCODEC` | as for `libparquet.pxd`, for `pa.Codec` |
+| `python/pyarrow/_parquet.pyx` | `compression_name_from_enum`, `check_compression_name`, `compression_from_name`; `ColumnChunkMetaData.compression` docstring | `'PCODEC'` entries | `pq.write_table(compression="pcodec")` and `ColumnChunkMetaData.compression == "PCODEC"` (`'UNKNOWN'` without it) |
+| `python/pyarrow/io.pxi` | `_ensure_compression` | `PCODEC` arm | `pa.Codec("pcodec")`, `pa.Codec.is_available("pcodec")` |
+| `python/pyarrow/parquet/core.py` | `_parquet_writer_arg_docs` | `'PCODEC'` in the valid compression values | the docstring of `write_table` and `ParquetWriter` |
+
+Reading needs none of the pyarrow changes: the C++ reader finds the codec. Stock pyarrow
+(without this fork) aborts the whole process on a PCODEC file
+(`terminate called ... Unsupported compression codec value: 20547`); it cannot be caught in
+Python. A program that may run on stock pyarrow checks `pa.Codec.is_available("pcodec")`
+first (stock pyarrow raises `ValueError` there; the fork returns `True`). The tests of the
+pyarrow changes are `python-tests/test_write.py` and `test_read.py` (`make -C cpp pyarrow-test`).
 
 ### Decompression call sites and the expected size
 

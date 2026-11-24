@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Checks the Apache Arrow C++ fork in cpp/arrow (cpp/arrow/FORK.md): downloads the Arrow source
 # release (cached in target/cpp/dl), verifies its sha512, checks that FORK.md records it, that
-# cpp/arrow/FORK.patch applies cleanly, that it only touches the files FORK.md lists, and, when
-# the thrift compiler is installed, that its change to the checked-in generated thrift code is
-# exactly what the compiler generates for its change to parquet.thrift.
+# cpp/arrow/FORK.patch (a diff of cpp/ and python/pyarrow/) applies cleanly, that it only
+# touches the files FORK.md lists, and, when the thrift compiler is installed, that its change
+# to the checked-in generated thrift code is exactly what the compiler generates for its change
+# to parquet.thrift.
 #
 #   scripts/check-cpp-fork.sh                 check
 #   scripts/check-cpp-fork.sh --update [SRC]  rewrite cpp/arrow/FORK.patch from the edited
@@ -33,17 +34,23 @@ if ! verified; then
     verified || { echo "check-cpp-fork: sha512 mismatch for $url" >&2; rm -f "$tarball"; exit 1; }
 fi
 mkdir "$work/upstream"
-tar -xzf "$tarball" -C "$work/upstream" --strip-components=1 apache-arrow-${version}/cpp
+tar -xzf "$tarball" -C "$work/upstream" --strip-components=1 \
+    apache-arrow-${version}/cpp apache-arrow-${version}/python
 
 if [ "${1:-}" = "--update" ]; then
     src=${2:-$root/target/cpp/arrow-src}
-    mkdir "$work/fork"
+    mkdir -p "$work/fork/python"
     cp -a "$src/cpp" "$work/fork/cpp"
+    cp -a "$src/python/pyarrow" "$work/fork/python/pyarrow"
     cd "$work"
-    status=0
-    git -c core.quotepath=off diff --no-index --no-color --no-ext-diff --no-renames --full-index \
-        --diff-algorithm=myers --no-prefix upstream fork > fork.diff || status=$?
-    [ "$status" -le 1 ] || { echo "check-cpp-fork: git diff failed" >&2; exit "$status"; }
+    : > fork.diff
+    # the two trees the fork changes; the rest of python/ (build files) is upstream's
+    for tree in cpp python/pyarrow; do
+        status=0
+        git -c core.quotepath=off diff --no-index --no-color --no-ext-diff --no-renames --full-index \
+            --diff-algorithm=myers --no-prefix "upstream/$tree" "fork/$tree" >> fork.diff || status=$?
+        [ "$status" -le 1 ] || { echo "check-cpp-fork: git diff failed" >&2; exit "$status"; }
+    done
     cp fork.diff "$fork/FORK.patch"
     sha256sum "$fork/FORK.patch" | cut -d' ' -f1 > "$src/.tparquet-fork"
     echo "check-cpp-fork: wrote cpp/arrow/FORK.patch ($(grep -c '^diff --git' fork.diff) files, $(wc -l < fork.diff) lines)"
@@ -55,7 +62,7 @@ patch -p1 --batch --forward --dry-run --quiet < "$fork/FORK.patch" || { echo "ch
 
 # every file the patch touches is listed in FORK.md's table, and every listed file is patched
 files=$(sed -n 's|^diff --git [^ ]* fork/\(.*\)$|\1|p' "$fork/FORK.patch" | sort -u)
-listed=$(sed -n 's/^| `\(cpp\/[^`]*\)` |.*/\1/p' "$fork/FORK.md" | sort -u)
+listed=$(sed -n 's/^| `\(\(cpp\|python\/pyarrow\)\/[^`]*\)` |.*/\1/p' "$fork/FORK.md" | sort -u)
 if [ "$files" != "$listed" ]; then
     echo "check-cpp-fork: the files FORK.patch changes differ from FORK.md's table:" >&2
     diff <(echo "$files") <(echo "$listed") >&2 || true

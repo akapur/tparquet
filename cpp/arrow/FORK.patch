@@ -488,3 +488,90 @@ index c754e8777cce1b3384f3af494216153d12a161e6..a987c2f68f2eb06b862f3fc1e7c2e2c3
        return true;
      default:
        return false;
+diff --git upstream/python/pyarrow/_parquet.pyx fork/python/pyarrow/_parquet.pyx
+index 2621c3bd6d618f982c9a3106b3e5cc8df6fcdb89..7a952e212097d613cafd0f76a45a53d253c58b80 100644
+--- upstream/python/pyarrow/_parquet.pyx
++++ fork/python/pyarrow/_parquet.pyx
+@@ -597,7 +597,7 @@ cdef class ColumnChunkMetaData(_Weakrefable):
+         Type of compression used for column (str).
+ 
+         One of 'UNCOMPRESSED', 'SNAPPY', 'GZIP', 'LZO', 'BROTLI', 'LZ4', 'ZSTD',
+-        or 'UNKNOWN'.
++        'PCODEC', or 'UNKNOWN'.
+         """
+         return compression_name_from_enum(self.metadata.compression())
+ 
+@@ -1541,12 +1541,13 @@ cdef compression_name_from_enum(ParquetCompression compression_):
+         ParquetCompression_BROTLI: 'BROTLI',
+         ParquetCompression_LZ4: 'LZ4',
+         ParquetCompression_ZSTD: 'ZSTD',
++        ParquetCompression_PCODEC: 'PCODEC',
+     }.get(compression_, 'UNKNOWN')
+ 
+ 
+ cdef int check_compression_name(name) except -1:
+     if name.upper() not in {'NONE', 'SNAPPY', 'GZIP', 'LZO', 'BROTLI', 'LZ4',
+-                            'LZ4_RAW', 'ZSTD'}:
++                            'LZ4_RAW', 'ZSTD', 'PCODEC'}:
+         raise ArrowException("Unsupported compression: " + name)
+     return 0
+ 
+@@ -1565,6 +1566,8 @@ cdef ParquetCompression compression_from_name(name):
+         return ParquetCompression_LZ4
+     elif name == 'ZSTD':
+         return ParquetCompression_ZSTD
++    elif name == 'PCODEC':
++        return ParquetCompression_PCODEC
+     else:
+         return ParquetCompression_UNCOMPRESSED
+ 
+diff --git upstream/python/pyarrow/includes/libarrow.pxd fork/python/pyarrow/includes/libarrow.pxd
+index 296148f52816321798b907a17dd1641df0e19832..2c288fce933f491fa8aa6ba784774b9c9fd34636 100644
+--- upstream/python/pyarrow/includes/libarrow.pxd
++++ fork/python/pyarrow/includes/libarrow.pxd
+@@ -3072,6 +3072,7 @@ cdef extern from "arrow/util/compression.h" namespace "arrow" nogil:
+         CCompressionType_LZ4" arrow::Compression::LZ4"
+         CCompressionType_LZ4_FRAME" arrow::Compression::LZ4_FRAME"
+         CCompressionType_BZ2" arrow::Compression::BZ2"
++        CCompressionType_PCODEC" arrow::Compression::PCODEC"
+ 
+     cdef cppclass CCodec" arrow::util::Codec":
+         @staticmethod
+diff --git upstream/python/pyarrow/includes/libparquet.pxd fork/python/pyarrow/includes/libparquet.pxd
+index 3a5f91716c17fce17d485ff50fcbea4b821b6f49..e4a2e3970a885eecbe3245be7a27f24fb7d7cb66 100644
+--- upstream/python/pyarrow/includes/libparquet.pxd
++++ fork/python/pyarrow/includes/libparquet.pxd
+@@ -140,6 +140,7 @@ cdef extern from "parquet/api/schema.h" namespace "parquet" nogil:
+         ParquetCompression_BROTLI" parquet::Compression::BROTLI"
+         ParquetCompression_LZ4" parquet::Compression::LZ4"
+         ParquetCompression_ZSTD" parquet::Compression::ZSTD"
++        ParquetCompression_PCODEC" parquet::Compression::PCODEC"
+ 
+     enum ParquetVersion" parquet::ParquetVersion::type":
+         ParquetVersion_V1" parquet::ParquetVersion::PARQUET_1_0"
+diff --git upstream/python/pyarrow/io.pxi fork/python/pyarrow/io.pxi
+index dbecd80909c61589378a5e266b19bcb49d5a676b..51325ba8c9e910de3050b22b26937ed7422998b2 100644
+--- upstream/python/pyarrow/io.pxi
++++ fork/python/pyarrow/io.pxi
+@@ -2276,6 +2276,8 @@ cdef CCompressionType _ensure_compression(str name) except *:
+         return CCompressionType_SNAPPY
+     elif uppercase == 'ZSTD':
+         return CCompressionType_ZSTD
++    elif uppercase == 'PCODEC':
++        return CCompressionType_PCODEC
+     else:
+         raise ValueError(f'Invalid value for compression: {name!r}')
+ 
+diff --git upstream/python/pyarrow/parquet/core.py fork/python/pyarrow/parquet/core.py
+index 4de88fe2299735ea44e71e3a7afdd2a3f2363005..1a205da3ffc93d5e65cf9a9dd68075fbd21ea334 100644
+--- upstream/python/pyarrow/parquet/core.py
++++ fork/python/pyarrow/parquet/core.py
+@@ -777,7 +777,7 @@ use_dictionary : bool or list, default True
+     doesn't support dictionary encoding.
+ compression : str or dict, default 'snappy'
+     Specify the compression codec, either on a general basis or per-column.
+-    Valid values: {'NONE', 'SNAPPY', 'GZIP', 'BROTLI', 'LZ4', 'LZ4_RAW', 'ZSTD'}.
++    Valid values: {'NONE', 'SNAPPY', 'GZIP', 'BROTLI', 'LZ4', 'LZ4_RAW', 'ZSTD', 'PCODEC'}.
+     'LZ4_RAW' is accepted as an alias for 'LZ4' (both use the LZ4_RAW
+     codec as defined in the Parquet specification).
+ write_statistics : bool or list, default True

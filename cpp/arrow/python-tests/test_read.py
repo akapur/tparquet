@@ -26,9 +26,10 @@ def test_file_reads_to_the_expected_rows(entry: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("entry", [f for f in FILES if f["row_groups"] > 0], ids=lambda f: f["name"])
-def test_column_compression_of_a_pcodec_file_does_not_raise(entry: dict[str, Any]) -> None:
+def test_column_compression_of_a_pcodec_file_is_pcodec(entry: dict[str, Any]) -> None:
     meta = pq.ParquetFile(TESTDATA / entry["file"]).metadata
     row_group = meta.row_group(0)
     names = [row_group.column(i).compression for i in range(row_group.num_columns)]
-    # pyarrow's Cython does not know PCODEC until the FORK.patch changes (Task 3)
-    assert "UNKNOWN" in names
+    # FORK.patch maps the codec in pyarrow's Cython (compression_name_from_enum)
+    assert "PCODEC" in names
+    assert "UNKNOWN" not in names
