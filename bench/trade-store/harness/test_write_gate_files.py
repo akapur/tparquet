@@ -9,9 +9,10 @@ four files of D4, and
 - the script prints a PARITY line with both sizes.
 Footer facts come from the forked pyarrow, so the test runs in PY_FORK: run as a script by another interpreter
 (make -C bench/trade-store harness-test runs it with PY_STOCK), it re-executes itself with PY_FORK. The children run
-without membound (--membound none): make harness-test's membound bounds them, and nesting is forbidden."""
+without membound (--membound none): make harness-test's membound bounds them, and nesting is forbidden.
+test_ts_target_default checks, without a run, that --ts-target defaults to the rg of shortlist.json's T256k spec."""
 
-import os, re, subprocess, sys, tempfile
+import json, os, re, subprocess, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -50,6 +51,17 @@ def codecs(md) -> dict[str, str]:
             out.setdefault(c.path_in_schema, set()).add(c.compression)
     assert all(len(v) == 1 for v in out.values()), out
     return {k: v.pop() for k, v in out.items()}
+
+
+def test_ts_target_default() -> None:
+    """TS256k's default row-group target is the T256k spec's rg (D4: g_snapped(ticker_runs(R), 262144)).
+    test_write_gate_files passes --ts-target, so it sees neither a changed default nor drift from shortlist.json."""
+    from write_gate_files import parse
+
+    rg = json.loads((HERE / "shortlist.json").read_text())["T256k"]["spec"]["rg"]
+    got = parse(["--day", DAY]).ts_target
+    assert got == rg, f"--ts-target defaults to {got}, the rg of shortlist.json's T256k spec is {rg}"
+    print(f"--ts-target defaults to {got:,}, the rg of shortlist.json's T256k spec, OK")
 
 
 def test_write_gate_files(tmp_path: Path) -> None:
@@ -115,5 +127,6 @@ def test_write_gate_files(tmp_path: Path) -> None:
 
 
 if __name__ == "__main__":
+    test_ts_target_default()
     with tempfile.TemporaryDirectory() as d:
         test_write_gate_files(Path(d))
