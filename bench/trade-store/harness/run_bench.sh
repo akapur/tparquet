@@ -10,7 +10,9 @@ PY=${PY_STOCK:-$ROOT/target/bench/venv-stock-cp314/bin/python}
 export DATA=${DATA:-$HOME/tmp/tparq-bench/gate}
 GAP_MIN=6442450944
 export FMTS=${FMTS:-Z256k T256k TS256k}
-read -r -a readset_fmts <<<"${FMTS//,/ }"
+# readbench.py rejects a name it does not read or a repeated one, and reads the copies in this order.
+fmts=$($PY "$B/readbench.py" --fmts)
+read -r -a readset_fmts <<<"$fmts"
 storage=$1
 shift
 case $storage in
@@ -73,7 +75,7 @@ for rs in "$@"; do
     sync
     sudo -n zpool sync $POOL
     echo "=== $storage recordsize $rs $(date +%T)"
-    OMP_NUM_THREADS=64 POLARS_MAX_THREADS=64 DISKS=$DISKS DATASET=$DS COPIES=$copies DAYS=${DAYS:-2026-10-26,2018-06-13} \
+    OMP_NUM_THREADS=64 DISKS=$DISKS DATASET=$DS COPIES=$copies DAYS=${DAYS:-2026-10-26,2018-06-13} \
         $PY -u $B/readbench.py "$dir" "$storage-$rs${SUFFIX:-}"
     rm -rf "$dir"
     dir=""

@@ -1,6 +1,7 @@
 """readbench.py DIR LABEL  -- REPS shuffled rounds of one child per read of a rested copy (D2, D3); appends D12 rows to results.jsonl.
 readbench.py --one COPYFILE QUERY READER DAY  -- the child: remount, settle, one timed read.
 readbench.py --needed FILE DAY QUERY...  -- one JSON object {query: needed bytes} from FILE's footer.
+readbench.py --fmts  -- FMTS checked, in the order run_bench.sh writes the copies and readbench.py reads them.
 
 The readers are D7 of docs/plans/2026-11-22-P2-trade-store-gate.md: pa, pa_nopb, pa_coal, pa_mem, pa_dec (pyarrow) and
 cpp, cpp_nopb, cpp_coal, cpp_dec (TPQ_QUERY with --threads 64), on every format; the *_mem and *_dec readers on full
@@ -18,6 +19,7 @@ import json
 import os
 import random
 import resource
+import signal
 import subprocess
 import sys
 import tempfile
@@ -72,9 +74,16 @@ def expected_combos(fmts=FMTS_ALL) -> set[tuple[str, str, str]]:
 
 
 def fmts_env() -> list[str]:
-    """FMTS (commas or spaces; run_bench.sh exports it), in FMTS_ALL order; FMTS_ALL when unset."""
+    """FMTS (commas or spaces) in its own order, the order run_bench.sh writes the copies in; FMTS_ALL when unset.
+    Exits on a name not in FMTS_ALL or a name given twice: run_bench.sh calls --fmts before it writes a copy."""
     v = os.environ.get("FMTS", "").replace(",", " ").split()
-    return [f for f in FMTS_ALL if f in v] if v else list(FMTS_ALL)
+    if not v:
+        return list(FMTS_ALL)
+    if unknown := [f for f in v if f not in FMTS_ALL]:
+        sys.exit(f"FMTS {os.environ['FMTS']!r}: readbench.py does not read {unknown}, only {FMTS_ALL}")
+    if len(set(v)) < len(v):
+        sys.exit(f"FMTS {os.environ['FMTS']!r} names a format twice")
+    return v
 
 
 def child_python(fmt: str) -> str:
@@ -325,23 +334,31 @@ def run_child(
     argv = argv or child_argv(p, query, reader, day)
     fmt = p.name.split(".")[1]
     with tempfile.TemporaryFile() as err:
+        # Its own session, so that a kill reaches what the child started too (a cpp reader's tpq_query), which
+        # would otherwise keep the copy open and fail the next child's remount as busy.
         proc = subprocess.Popen(
             argv,
             stdout=subprocess.PIPE,
             stderr=err,
             env={**os.environ, "CHILD_TIMEOUT_S": str(timeout_s)},
+            start_new_session=True,
         )
         fired = threading.Event()
 
         def kill() -> None:
             fired.set()
-            proc.kill()
+            kill_group(proc.pid)
 
         timer = threading.Timer(timeout_s, kill)
         timer.start()
-        out = proc.stdout.read()
-        _, status, rusage = os.wait4(proc.pid, 0)
-        timer.cancel()
+        try:
+            out = proc.stdout.read()
+            _, status, rusage = os.wait4(proc.pid, 0)
+        except BaseException:
+            kill_group(proc.pid)  # a Ctrl-C of the terminal no longer reaches the child's session
+            raise
+        finally:
+            timer.cancel()
         code = os.waitstatus_to_exitcode(status)
         proc.returncode = code
         proc.stdout.close()
@@ -368,6 +385,13 @@ def run_child(
 
 
 RECORD_EXTRA = ("read_bytes", "cpu_threads", "io_threads", "proc_wall")
+
+
+def kill_group(pgid: int) -> None:
+    try:
+        os.killpg(pgid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
 
 
 def parse_copies(spec: str) -> dict[str, int]:
@@ -540,6 +564,9 @@ def parent(d: Path, label: str) -> None:
 
 
 def main(argv: list[str]) -> None:
+    if argv[1] == "--fmts":
+        print(" ".join(fmts_env()), flush=True)
+        return
     if argv[1] == "--needed":
         needed_main(argv[2], argv[3], argv[4:])
         return

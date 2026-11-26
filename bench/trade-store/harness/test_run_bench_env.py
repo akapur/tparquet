@@ -1,7 +1,8 @@
 """Runs a copy of run_bench.sh with sudo/dd/sync and PY stubbed; PY runs the real readbench.parent with the reads stubbed.
 Checks that DAYS, FMTS, QUERIES and READERS reach readbench.py and filter its combinations, that the copies are
 written for the DAYS days only, for the FMTS formats (default Z256k T256k TS256k), in the D2 order, then filler.bin,
-and that the parent reads filler whenever no remaining combination has a rested copy. First: D7 of
+and that the parent reads filler whenever no remaining combination has a rested copy. FMTS sets the order of the copies
+for run_bench.sh and readbench.py alike, and both reject a name readbench.py does not read. First: D7 of
 docs/plans/2026-11-22-P2-trade-store-gate.md, the readers per format and query, the child's interpreter per format,
 and the tpq_query argument lists of the cpp readers."""
 
@@ -51,6 +52,28 @@ assert rb.cpp_argv("cpp_dec", "/x/f.parquet", ["a"], None) == T + ["--columns", 
 print("readers, interpreters and tpq_query arguments OK")
 
 
+def fmts_of(v: str | None) -> list[str] | str:
+    old = os.environ.pop("FMTS", None)
+    if v is not None:
+        os.environ["FMTS"] = v
+    try:
+        return rb.fmts_env()
+    except SystemExit as e:
+        return f"exit: {e.code}"
+    finally:
+        os.environ.pop("FMTS", None)
+        if old is not None:
+            os.environ["FMTS"] = old
+
+
+assert fmts_of(None) == rb.FMTS_ALL and fmts_of(" ") == rb.FMTS_ALL
+assert fmts_of("T256k,Z256k") == ["T256k", "Z256k"], "FMTS's own order: run_bench.sh writes the copies in it"
+assert fmts_of("TS256k T256k Z256k") == ["TS256k", "T256k", "Z256k"]
+assert "base" in fmts_of("Z256k base") and fmts_of("Z256k base").startswith("exit: "), fmts_of("Z256k base")
+assert "twice" in fmts_of("Z256k,T256k,Z256k"), fmts_of("Z256k,T256k,Z256k")
+print("FMTS order and names OK")
+
+
 def make_sandbox() -> tuple[Path, Path]:
     t = Path(tempfile.mkdtemp())
     (t / "readset").mkdir()
@@ -94,7 +117,7 @@ def fake_dd_filler(path, skip, count, disks):
 
 
 rb.dd_filler = fake_dd_filler
-rb.parent(Path(args[1]), args[2])
+rb.main(args)
 """)
     (stubs / "py").write_text(f'#!/bin/bash\nexec {sys.executable} {t}/shim.py "$@"\n')
     for f in stubs.iterdir():
@@ -109,16 +132,32 @@ rb.parent(Path(args[1]), args[2])
     return t, stubs
 
 
+def run_script(t: Path, stubs: Path, env: dict[str, str]) -> subprocess.CompletedProcess:
+    clean = {k: v for k, v in os.environ.items() if k not in ("DAYS", "FMTS", "QUERIES", "READERS", "REPS", "SUFFIX")}
+    return subprocess.run(
+        ["bash", str(t / "run_bench.sh"), "nvme", "1M"],
+        env={**clean, **env, "B": str(HERE), "PY_STOCK": f"{stubs}/py", "DATA": str(t), "PATH": f"{stubs}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+    )
+
+
+def run_rejected(env: dict[str, str]) -> str:
+    """run_bench.sh exits non-zero before it writes a copy; returns its stderr."""
+    t, stubs = make_sandbox()
+    try:
+        proc = run_script(t, stubs, env)
+        assert proc.returncode != 0, proc.stdout[-2000:]
+        assert not (t / "out" / "dd.log").exists(), "a copy was written"
+        return proc.stderr
+    finally:
+        shutil.rmtree(t)
+
+
 def run(env: dict[str, str]) -> tuple[dict, list[dict], list[str], list[list], str]:
     t, stubs = make_sandbox()
     try:
-        clean = {k: v for k, v in os.environ.items() if k not in ("DAYS", "FMTS", "QUERIES", "READERS", "REPS", "SUFFIX")}
-        proc = subprocess.run(
-            ["bash", str(t / "run_bench.sh"), "nvme", "1M"],
-            env={**clean, **env, "B": str(HERE), "PY_STOCK": f"{stubs}/py", "DATA": str(t), "PATH": f"{stubs}:{os.environ['PATH']}"},
-            capture_output=True,
-            text=True,
-        )
+        proc = run_script(t, stubs, env)
         assert proc.returncode == 0, proc.stdout[-2000:] + proc.stderr[-2000:]
         assert not list((t / "mnt").iterdir()), "rs directory left behind"
         out = t / "out"
@@ -152,14 +191,14 @@ def combos(rows: list[dict]) -> set[tuple[str, str, str, str]]:
     return {(r["day"], r["fmt"], r["query"], r["reader"]) for r in rows}
 
 
-filters = {"DAYS": "2018-06-13", "FMTS": "Z256k,T256k", "QUERIES": "cols3,raw", "READERS": "pa,cpp_dec,os.read"}
+filters = {"DAYS": "2018-06-13", "FMTS": "T256k,Z256k", "QUERIES": "cols3,raw", "READERS": "pa,cpp_dec,os.read"}
 env, rows, writes, filler_reads, filler_args = run({**filters, "REPS": "2", "SUFFIX": "-t"})
 assert {k: env[k] for k in filters} == filters, env
 assert env["COPIES"] == "2018-06-13:19", "K comes from the FMTS read-set files only"
-assert writes == expected_copy_writes(["2018-06-13"], EXPECTED_K_2FMTS, ["Z256k", "T256k"]), writes
+assert writes == expected_copy_writes(["2018-06-13"], EXPECTED_K_2FMTS, ["T256k", "Z256k"]), "FMTS order" + str(writes)
 check_filler_dd(filler_args)
 assert rows[0]["copy"] == 0 and rows[0]["gap_bytes"] == first_row_gap(
-    rows[0], ["2018-06-13"], EXPECTED_K_2FMTS, ["Z256k", "T256k"]), "filler.bin counts toward the initial gaps"
+    rows[0], ["2018-06-13"], EXPECTED_K_2FMTS, ["T256k", "Z256k"]), "filler.bin, and the FMTS write order, set the initial gaps"
 assert not filler_reads and all(r["filler_bytes"] == 0 for r in rows), "enough copies: no filler"
 want = {
     ("2018-06-13", "Z256k", "cols3", "pa"),
@@ -172,6 +211,11 @@ want = {
 assert len(rows) == 2 * len(want) and combos(rows) == want, sorted(combos(rows))
 assert {r["label"] for r in rows} == {"nvme-1M-t"} and {r["round"] for r in rows} == {0, 1}
 print("filtered run OK")
+
+for bad, word in (("Z256k base", "base"), ("Z256k,T256k,Z256k", "twice")):
+    err = run_rejected({"DAYS": "2018-06-13", "FMTS": bad, "REPS": "1"})
+    assert word in err, (bad, err[-2000:])
+print("unknown and repeated FMTS names rejected OK")
 
 env, rows, writes, filler_reads, filler_args = run({"REPS": "1"})
 assert env["DAYS"] == "2026-10-26,2018-06-13" and env["QUERIES"] is None and env["READERS"] is None, env
