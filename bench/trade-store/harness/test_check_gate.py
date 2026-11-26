@@ -12,7 +12,9 @@ raw, for each (reader, file) pair, to E_small:
 - PY_STOCK set to the forked pyarrow, or PY_FORK to the stock one, stops the run (exit 2) on the child's check of
   its pyarrow version (`+tparquet` marks the fork);
 - a child that prints an unequal line and then raises (exit 1, CPython's for an uncaught exception) is a failed
-  child, not a mismatch: the run stops (exit 2) and shows its traceback.
+  child, not a mismatch: the run stops (exit 2) and shows its traceback;
+- a child that prints only equal lines (all four of pa_stock's) and exits 3, a mismatch's exit, is a failed child:
+  the run stops (exit 2) with no SUMMARY, though without that check its lines and the other children's would PASS.
 The day's tickers_<day>.json tickers are not in a 200,000-row slice, so --tickers passes ten tickers of the slice.
 test_check_gate writes the files once and runs each case on them; a failed case does not stop the others.
 Runs as a script (make -C bench/trade-store harness-test) or under pytest (tmp_path), in PY_FORK (write_gate_files.py's
@@ -49,6 +51,15 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 sys.path.insert(0, str(HERE))
+
+from check_gate import MISMATCH_RC
+
+EQUAL_RC3_CHILD = f"""import json, sys
+for q in {sorted(QUERIES)!r}:
+    print(json.dumps({{"day": "{DAY}", "reader": "pa_stock", "file": "Z256k", "query": q, "rows": 1, "equal": True}}),
+          flush=True)
+sys.exit({MISMATCH_RC})
+"""
 
 
 def check(source: Path, readset: Path, tickers: list[str], **env: str) -> subprocess.CompletedProcess:
@@ -160,6 +171,19 @@ def case_crashed_child(tmp_path: Path, source: Path, tickers: list[str]) -> None
     print("check_gate: a child that crashes after an unequal line stops the run with its traceback, OK")
 
 
+def case_equal_lines_mismatch_rc(tmp_path: Path, source: Path, tickers: list[str]) -> None:
+    child = tmp_path / "equal_rc3_child.py"
+    child.write_text(EQUAL_RC3_CHILD)
+    wrap = tmp_path / "py_equal_rc3.sh"
+    wrap.write_text(f"#!/bin/sh\nexec '{PY_STOCK}' -u '{child}'\n")
+    wrap.chmod(0o755)
+    p = check(source, tmp_path, tickers, PY_STOCK=str(wrap))
+    assert p.returncode == 2, f"rc={p.returncode}\n{p.stdout}\n{p.stderr}"
+    assert f"CHILD FAILED {DAY} pa_stock rc={MISMATCH_RC}" in p.stdout, p.stdout
+    assert "SUMMARY" not in p.stdout, p.stdout  # the run stopped, no PASS
+    print(f"check_gate: a child that exits {MISMATCH_RC} with only equal lines stops the run, OK")
+
+
 def test_check_gate(tmp_path: Path) -> None:
     e, source, tickers = setup(tmp_path)
     failed = []
@@ -167,7 +191,8 @@ def test_check_gate(tmp_path: Path) -> None:
                        ("absent_ticker", lambda: case_absent_ticker(tmp_path, source, tickers)),
                        ("lost_line", lambda: case_lost_line(tmp_path, source, tickers)),
                        ("wrong_interpreter", lambda: case_wrong_interpreter(tmp_path, source, tickers)),
-                       ("crashed_child", lambda: case_crashed_child(tmp_path, source, tickers))):
+                       ("crashed_child", lambda: case_crashed_child(tmp_path, source, tickers)),
+                       ("equal_lines_mismatch_rc", lambda: case_equal_lines_mismatch_rc(tmp_path, source, tickers))):
         try:
             case()
         except AssertionError as x:
