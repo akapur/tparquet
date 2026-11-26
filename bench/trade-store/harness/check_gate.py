@@ -10,7 +10,10 @@ DATA/<DAY>.E.arrow; never R), one child process per reader:
   cpp       TPQ_QUERY T256k, TS256k, Z256k   --compare-to E --oracle-format ipc (one process per query and ticker)
 Python children run the query on E through pyarrow.dataset over the IPC file and compare with pa.Table.equals. Each
 comparison prints one JSON line {"day", "reader", "file", "query", "rows", "equal"} (plus "detail": the first
-differing column and row, on a mismatch); tickers10 is one line, equal when all ten are. 24 lines per day.
+differing column and row, on a mismatch); tickers10 is one line, equal when all ten are. A read of 0 rows is unequal
+(a ticker in neither file nor E would otherwise compare equal), each ticker of tickers10 on its own. A Python child
+first checks its pyarrow: `+tparquet` in pyarrow.__version__ for pa_fork, not for pa_stock. The run expects one line
+per (reader, file, query) of the table above, 24 per day, and fails when any is missing or repeated.
 Each child runs under `membound CAP` (default 40G; `none` for a caller that is itself under membound) after a check
 that the user slice's MemoryCurrent + CAP <= 190 GiB. Exit 0 when every comparison is equal, 1 on any mismatch (all
 comparisons still run), 2 when a child fails (137: over the cap; an Arrow error) and the run stops.
@@ -71,11 +74,22 @@ def first_diff(got, want) -> str:
     return "Table.equals is false, but no column differs"
 
 
+def expected_comparisons() -> list[tuple[str, str, str]]:
+    """(reader, file, query) of every comparison of a day."""
+    pairs = [(r, f) for r, (_, files) in PY_READERS.items() for f in files] + [("cpp", f) for f in CPP_FILES]
+    return [(r, f, q) for r, f in pairs for q in QUERIES]
+
+
 def child_main(reader: str, day: str, source: Path, readset: Path, tickers: list[str]) -> int:
+    import pyarrow as pa
     import pyarrow.compute as pc
     import pyarrow.dataset as ds
     import pyarrow.parquet as pq
 
+    if ("+tparquet" in pa.__version__) != (reader == "pa_fork"):
+        print(f"{reader} needs {'forked' if reader == 'pa_fork' else 'stock'} pyarrow, got pyarrow {pa.__version__} "
+              f"at {sys.executable}", flush=True)
+        return 2
     oracle = ds.dataset(str(source), format="ipc")
     rc = 0
     for query in QUERIES:
@@ -87,9 +101,11 @@ def child_main(reader: str, day: str, source: Path, readset: Path, tickers: list
             for f in out:
                 got = pq.read_table(str(readset / f"{day}.{f}.parquet"), columns=cols, filters=flt)
                 out[f]["rows"] += got.num_rows
-                if not got.equals(want):
+                same = got.equals(want)
+                if not same or got.num_rows == 0:
                     out[f]["equal"] = False
-                    out[f]["detail"].append((f"ticker {t}: " if t else "") + first_diff(got, want))
+                    out[f]["detail"].append((f"ticker {t}: " if t else "")
+                                            + (first_diff(got, want) if not same else "0 rows in file and oracle"))
                 del got
             del want
         for f, r in out.items():
@@ -163,7 +179,11 @@ def run_cpp(fmt: str, query: str, args, tickers: list[str]) -> dict:
         p = bounded(argv, args, f"cpp {fmt} {query}")
         mismatch = [ln for ln in p.stderr.splitlines() if ln.startswith("mismatch: ")]
         if p.returncode == 0:
-            line["rows"] += json.loads(p.stdout.strip().splitlines()[-1])["rows"]
+            rows = json.loads(p.stdout.strip().splitlines()[-1])["rows"]
+            line["rows"] += rows
+            if rows == 0:
+                line["equal"] = False
+                detail.append((f"ticker {t}: " if t else "") + "0 rows in file and oracle")
         elif p.returncode == 1 and mismatch:
             line["equal"] = False
             detail.append((f"ticker {t}: " if t else "") + mismatch[0][len("mismatch: "):])
@@ -190,11 +210,20 @@ def main(args) -> int:
         for query in QUERIES:
             lines.append(run_cpp(fmt, query, args, tickers))
         print(f"  [cpp {fmt}] {time.perf_counter() - t0:.0f}s", flush=True)
+    want = expected_comparisons()
+    got = [(r["reader"], r["file"], r["query"]) for r in lines]
+    for c in want:
+        if c not in got:
+            print("missing", *c, flush=True)
+    for c in sorted(set(got)):
+        if got.count(c) != (c in want):
+            print(f"unexpected {got.count(c)} lines of", *c, flush=True)
     n_eq = sum(r["equal"] for r in lines)
-    print(f"SUMMARY {args.day} comparisons={len(lines)} equal={n_eq} {'PASS' if n_eq == len(lines) else 'FAIL'}",
+    ok = sorted(got) == sorted(want) and n_eq == len(lines)
+    print(f"SUMMARY {args.day} comparisons={len(lines)} expected={len(want)} equal={n_eq} {'PASS' if ok else 'FAIL'}",
           flush=True)
     print("PEAK_RSS_KIB", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, flush=True)
-    return 0 if n_eq == len(lines) else 1
+    return 0 if ok else 1
 
 
 def parse(argv):
