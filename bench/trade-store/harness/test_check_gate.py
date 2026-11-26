@@ -10,10 +10,14 @@ raw, for each (reader, file) pair, to E_small:
 - a run that lost a comparison line (PY_STOCK wrapped to drop pa_stock's cols3 line) prints SUMMARY ... FAIL, names
   the missing comparison and exits 1, though every line it has is equal;
 - PY_STOCK set to the forked pyarrow, or PY_FORK to the stock one, stops the run (exit 2) on the child's check of
-  its pyarrow version (`+tparquet` marks the fork).
+  its pyarrow version (`+tparquet` marks the fork);
+- a child that prints an unequal line and then raises (exit 1, CPython's for an uncaught exception) is a failed
+  child, not a mismatch: the run stops (exit 2) and shows its traceback.
 The day's tickers_<day>.json tickers are not in a 200,000-row slice, so --tickers passes ten tickers of the slice.
-Runs in PY_FORK (write_gate_files.py's parent reads PCODEC footers): run by another interpreter, it re-executes
-itself with PY_FORK. The children run without membound (--membound none): make harness-test's membound bounds them."""
+test_check_gate writes the files once and runs each case on them; a failed case does not stop the others.
+Runs as a script (make -C bench/trade-store harness-test) or under pytest (tmp_path), in PY_FORK (write_gate_files.py's
+parent reads PCODEC footers): run as a script by another interpreter, it re-executes itself with PY_FORK. The
+children run without membound (--membound none): make harness-test's membound bounds them."""
 
 import json, os, subprocess, sys, tempfile
 from pathlib import Path
@@ -28,6 +32,12 @@ PAIRS = {("pa_stock", "Z256k"), ("pa_fork", "T256k"), ("pa_fork", "TS256k"),
          ("cpp", "T256k"), ("cpp", "TS256k"), ("cpp", "Z256k")}
 QUERIES = {"full", "cols3", "ticker1", "tickers10"}
 ABSENT = "NO.SUCH.TICKER"
+CRASH = "the child crashed after a mismatch"
+CRASH_CHILD = f"""import json
+print(json.dumps({{"day": "{DAY}", "reader": "pa_stock", "file": "Z256k", "query": "full", "rows": 1, "equal": False,
+                  "detail": "column price_e6, row 0: 1, oracle 2"}}), flush=True)
+raise RuntimeError("{CRASH}")
+"""
 
 if __name__ == "__main__":
     import pyarrow
@@ -75,7 +85,7 @@ def setup(tmp_path: Path) -> tuple[pa.Table, Path, list[str]]:
     return e, source, ticks[:: len(ticks) // 10][:10]  # spread over the slice
 
 
-def test_check_gate(tmp_path: Path, e: pa.Table, source: Path, tickers: list[str]) -> None:
+def case_equal_and_changed(tmp_path: Path, e: pa.Table, source: Path, tickers: list[str]) -> None:
     p = check(source, tmp_path, tickers)
     assert p.returncode == 0, f"rc={p.returncode}\n{p.stdout}\n{p.stderr}"
     rows = comparisons(p.stdout)
@@ -101,7 +111,7 @@ def test_check_gate(tmp_path: Path, e: pa.Table, source: Path, tickers: list[str
     print(f"check_gate on {ROWS:,} rows: 24 comparisons equal; a changed price_e6 at row {row} is named by all 24, OK")
 
 
-def test_absent_ticker(tmp_path: Path, source: Path, tickers: list[str]) -> None:
+def case_absent_ticker(tmp_path: Path, source: Path, tickers: list[str]) -> None:
     p = check(source, tmp_path, tickers[:3] + [ABSENT] + tickers[4:])
     assert p.returncode == 1, f"rc={p.returncode}\n{p.stdout}\n{p.stderr}"
     rows = comparisons(p.stdout)
@@ -113,7 +123,7 @@ def test_absent_ticker(tmp_path: Path, source: Path, tickers: list[str]) -> None
     print(f"check_gate: a ticker in neither file nor E fails ticker1 and tickers10 for all 6 pairs, OK")
 
 
-def test_lost_line(tmp_path: Path, source: Path, tickers: list[str]) -> None:
+def case_lost_line(tmp_path: Path, source: Path, tickers: list[str]) -> None:
     lossy = tmp_path / "py_lossy.sh"
     lossy.write_text(f"#!/bin/sh\n'{PY_STOCK}' \"$@\" | grep -v '\"query\": \"cols3\"'\n")
     lossy.chmod(0o755)
@@ -126,7 +136,7 @@ def test_lost_line(tmp_path: Path, source: Path, tickers: list[str]) -> None:
     print("check_gate: a run that lost a comparison line fails, OK")
 
 
-def test_wrong_interpreter(tmp_path: Path, source: Path, tickers: list[str]) -> None:
+def case_wrong_interpreter(tmp_path: Path, source: Path, tickers: list[str]) -> None:
     for env, reader, want in (({"PY_STOCK": PY_FORK}, "pa_stock", "stock"),
                               ({"PY_FORK": PY_STOCK}, "pa_fork", "forked")):
         p = check(source, tmp_path, tickers, **env)
@@ -136,17 +146,36 @@ def test_wrong_interpreter(tmp_path: Path, source: Path, tickers: list[str]) -> 
     print("check_gate: PY_STOCK on the fork and PY_FORK on stock pyarrow each stop the run, OK")
 
 
+def case_crashed_child(tmp_path: Path, source: Path, tickers: list[str]) -> None:
+    child = tmp_path / "crash_child.py"
+    child.write_text(CRASH_CHILD)
+    crash = tmp_path / "py_crash.sh"
+    crash.write_text(f"#!/bin/sh\nexec '{PY_STOCK}' -u '{child}'\n")
+    crash.chmod(0o755)
+    p = check(source, tmp_path, tickers, PY_STOCK=str(crash))
+    assert p.returncode == 2, f"rc={p.returncode}\n{p.stdout}\n{p.stderr}"
+    assert f"CHILD FAILED {DAY} pa_stock rc=1" in p.stdout, p.stdout
+    assert "Traceback (most recent call last)" in p.stdout and f"RuntimeError: {CRASH}" in p.stdout, p.stdout
+    assert "SUMMARY" not in p.stdout, p.stdout  # the run stopped
+    print("check_gate: a child that crashes after an unequal line stops the run with its traceback, OK")
+
+
+def test_check_gate(tmp_path: Path) -> None:
+    e, source, tickers = setup(tmp_path)
+    failed = []
+    for name, case in (("equal_and_changed", lambda: case_equal_and_changed(tmp_path, e, source, tickers)),
+                       ("absent_ticker", lambda: case_absent_ticker(tmp_path, source, tickers)),
+                       ("lost_line", lambda: case_lost_line(tmp_path, source, tickers)),
+                       ("wrong_interpreter", lambda: case_wrong_interpreter(tmp_path, source, tickers)),
+                       ("crashed_child", lambda: case_crashed_child(tmp_path, source, tickers))):
+        try:
+            case()
+        except AssertionError as x:
+            failed.append(name)
+            print(f"FAIL {name}: {str(x)[-3000:]}", flush=True)
+    assert not failed, f"failed cases: {failed}"
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as d:
-        e, source, tickers = setup(Path(d))
-        failed = []
-        for name, test in (("test_check_gate", lambda: test_check_gate(Path(d), e, source, tickers)),
-                           ("test_absent_ticker", lambda: test_absent_ticker(Path(d), source, tickers)),
-                           ("test_lost_line", lambda: test_lost_line(Path(d), source, tickers)),
-                           ("test_wrong_interpreter", lambda: test_wrong_interpreter(Path(d), source, tickers))):
-            try:
-                test()
-            except AssertionError as x:
-                failed.append(name)
-                print(f"FAIL {name}: {str(x)[-3000:]}", flush=True)
-        sys.exit(1 if failed else 0)
+        test_check_gate(Path(d))

@@ -16,7 +16,9 @@ first checks its pyarrow: `+tparquet` in pyarrow.__version__ for pa_fork, not fo
 per (reader, file, query) of the table above, 24 per day, and fails when any is missing or repeated.
 Each child runs under `membound CAP` (default 40G; `none` for a caller that is itself under membound) after a check
 that the user slice's MemoryCurrent + CAP <= 190 GiB. Exit 0 when every comparison is equal, 1 on any mismatch (all
-comparisons still run), 2 when a child fails (137: over the cap; an Arrow error) and the run stops.
+comparisons still run), 2 when a child fails (137: over the cap; an Arrow error) and the run stops. A Python child
+exits 3 on a mismatch, not 1, CPython's exit on an uncaught exception: a child that exits 1, even after an unequal
+line, crashed, and its stderr is shown.
 --tickers replaces tickers_<DAY>.json (a test's slice does not hold the day's tickers). PEAK_RSS_KIB is the last line.
 The parent holds no table; run it with any harness venv."""
 
@@ -34,6 +36,7 @@ TPQ_QUERY = os.environ.get("TPQ_QUERY", str(ROOT / "target/cpp/build-tpq-query/t
 SLICE_LIMIT_GIB = 190
 PY_READERS = {"pa_stock": (PY_STOCK, ["Z256k"]), "pa_fork": (PY_FORK, ["T256k", "TS256k"])}
 CPP_FILES = ["T256k", "TS256k", "Z256k"]
+MISMATCH_RC = 3  # a Python child's exit on a mismatch; 1 is CPython's on an uncaught exception
 QUERIES = ["full", "cols3", "ticker1", "tickers10"]
 
 
@@ -112,7 +115,7 @@ def child_main(reader: str, day: str, source: Path, readset: Path, tickers: list
             line = {"day": day, "reader": reader, "file": f, "query": query, "rows": r["rows"], "equal": r["equal"]}
             if not r["equal"]:
                 line["detail"] = "; ".join(r["detail"])
-                rc = 1
+                rc = MISMATCH_RC
             print(json.dumps(line), flush=True)
     print("PEAK_RSS_KIB", resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, flush=True)
     return rc
@@ -159,7 +162,7 @@ def run_py(reader: str, args, tickers: list[str]) -> list[dict]:
             print(ln, flush=True)
         else:
             print(f"  [{reader}] {ln}", flush=True)
-    if p.returncode not in (0, 1) or (p.returncode == 1 and all(r["equal"] for r in lines)):
+    if p.returncode not in (0, MISMATCH_RC) or (p.returncode == MISMATCH_RC and all(r["equal"] for r in lines)):
         fail(args, reader, p, t0)
     print(f"  [{reader}] {time.perf_counter() - t0:.0f}s", flush=True)
     return lines
