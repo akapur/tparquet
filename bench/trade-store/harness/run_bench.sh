@@ -1,13 +1,16 @@
 #!/bin/bash
-# usage: [DAYS=d1,d2] [SUFFIX=-x] [REPS=rounds, default 5] [FMTS/QUERIES/READERS=...] run_bench.sh hdd|nvme RS...
-# Cold reads under primarycache=metadata; the caller wraps this script in membound.
+# usage: [DAYS=d1,d2] [SUFFIX=-x] [REPS=rounds, default 5] [FMTS="Z256k T256k TS256k"] [QUERIES/READERS=a,b]
+#        run_bench.sh hdd|nvme RS...
+# Cold reads under primarycache=metadata of the FMTS files DATA/readset/<day>.<fmt>.parquet; the caller wraps this
+# script in membound. The parent runs in PY_STOCK; readbench.py picks each child's interpreter (PY_STOCK, PY_FORK).
 set -euo pipefail
 B=${B:-$(dirname "$(readlink -f "$0")")}
 ROOT=$(readlink -f "$B/../../..")
 PY=${PY_STOCK:-$ROOT/target/bench/venv-stock-cp314/bin/python}
 export DATA=${DATA:-$HOME/tmp/tparq-bench/gate}
 GAP_MIN=6442450944
-readset_fmts=(base Z Z256k T256k S256k PT TS256k)
+export FMTS=${FMTS:-Z256k T256k TS256k}
+read -r -a readset_fmts <<<"${FMTS//,/ }"
 storage=$1
 shift
 case $storage in

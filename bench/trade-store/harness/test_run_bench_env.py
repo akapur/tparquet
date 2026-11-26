@@ -1,7 +1,9 @@
 """Runs a copy of run_bench.sh with sudo/dd/sync and PY stubbed; PY runs the real readbench.parent with the reads stubbed.
 Checks that DAYS, FMTS, QUERIES and READERS reach readbench.py and filter its combinations, that the copies are
-written for the DAYS days only, for all D9 formats, in the D2 order, then filler.bin, and that the parent reads
-filler whenever no remaining combination has a rested copy."""
+written for the DAYS days only, for the FMTS formats (default Z256k T256k TS256k), in the D2 order, then filler.bin,
+and that the parent reads filler whenever no remaining combination has a rested copy. First: D7 of
+docs/plans/2026-11-22-P2-trade-store-gate.md, the readers per format and query, the child's interpreter per format,
+and the tpq_query argument lists of the cpp readers."""
 
 import json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
@@ -12,14 +14,48 @@ import readbench as rb
 
 GIB = 1 << 30
 READSET_BYTES = {"2026-10-26": 4 * GIB, "2018-06-13": GIB // 2}
-EXPECTED_K = {"2026-10-26": 2, "2018-06-13": 7}
+# K = ceil(3 GAP_MIN / read set) + 1, the read set being the FMTS files of the day
+EXPECTED_K = {"2026-10-26": 3, "2018-06-13": 13}
+EXPECTED_K_2FMTS = {"2018-06-13": 19}
+
+PA = ["pa", "pa_nopb", "pa_coal", "pa_mem", "pa_dec"]
+CPP = ["cpp", "cpp_nopb", "cpp_coal", "cpp_dec"]
+assert rb.FMTS_ALL == ["Z256k", "T256k", "TS256k"], rb.FMTS_ALL
+for f in rb.FMTS_ALL:
+    assert rb.readers_for(f, "raw") == ["os.read"]
+    for q in ("full", "cols3"):
+        assert rb.readers_for(f, q) == PA + CPP, (f, q, rb.readers_for(f, q))
+    for q in ("ticker1", "tickers10"):
+        assert rb.readers_for(f, q) == ["pa", "pa_nopb", "pa_coal", "cpp", "cpp_nopb", "cpp_coal"], (f, q)
+assert rb.expected_combos() == {(f, q, r) for f in rb.FMTS_ALL for q in rb.QUERIES_ALL for r in rb.readers_for(f, q)}
+assert len(rb.expected_combos()) == 3 * (1 + 9 + 9 + 6 + 6)
+ROOT = HERE.parents[2]
+if "PY_STOCK" not in os.environ:
+    assert rb.PY_STOCK == str(ROOT / "target/bench/venv-stock-cp314/bin/python"), rb.PY_STOCK
+if "PY_FORK" not in os.environ:
+    assert rb.PY_FORK == str(ROOT / "target/cpp/venv-fork-cp314/bin/python"), rb.PY_FORK
+if "TPQ_QUERY" not in os.environ:
+    assert rb.TPQ_QUERY == str(ROOT / "target/cpp/build-tpq-query/tpq_query"), rb.TPQ_QUERY
+for fmt, py in (("Z256k", rb.PY_STOCK), ("T256k", rb.PY_FORK), ("TS256k", rb.PY_FORK)):
+    for reader in ("pa", "cpp_dec", "os.read"):
+        argv = rb.child_argv(Path(f"/x/2018-06-13.{fmt}.c0.parquet"), "cols3", reader, "2018-06-13")
+        assert argv == [py, "-u", str(HERE / "readbench.py"), "--one", f"/x/2018-06-13.{fmt}.c0.parquet", "cols3",
+                        reader, "2018-06-13"], argv
+T = [rb.TPQ_QUERY, "--file", "/x/f.parquet", "--threads", "64"]
+assert rb.cpp_argv("cpp", "/x/f.parquet", None, None) == T
+assert rb.cpp_argv("cpp", "/x/f.parquet", ["a", "b"], None) == T + ["--columns", "a,b"]
+assert rb.cpp_argv("cpp_nopb", "/x/f.parquet", None, "AAPL") == T + ["--ticker", "AAPL", "--pre-buffer", "off"]
+assert rb.cpp_argv("cpp_coal", "/x/f.parquet", None, "AAPL") == T + [
+    "--ticker", "AAPL", "--hole-size-limit", "4194304", "--range-size-limit", "67108864"]
+assert rb.cpp_argv("cpp_dec", "/x/f.parquet", ["a"], None) == T + ["--columns", "a", "--from-memory"]
+print("readers, interpreters and tpq_query arguments OK")
 
 
 def make_sandbox() -> tuple[Path, Path]:
     t = Path(tempfile.mkdtemp())
     (t / "readset").mkdir()
     for day, size in READSET_BYTES.items():
-        for fmt in rb.FMTS_ALL:
+        for fmt in rb.FMTS_ALL + ["base"]:  # a file of an old format in readset/ is not copied
             with open(t / "readset" / f"{day}.{fmt}.parquet", "wb") as f:
                 f.truncate(size)
     (t / "mnt").mkdir()
@@ -40,15 +76,13 @@ def make_sandbox() -> tuple[Path, Path]:
     (t / "shim.py").write_text(f"""import json, os, sys
 from pathlib import Path
 sys.path.insert(0, {str(HERE)!r})
-import pyarrow.parquet as pq
 import readbench as rb
 args = [a for a in sys.argv[1:] if a != "-u"]
 assert Path(args[0]) == Path({str(HERE / "readbench.py")!r}), args
 out = Path({str(t / "out")!r})
 (out / "env.json").write_text(json.dumps({{k: os.environ.get(k) for k in ("DAYS", "FMTS", "QUERIES", "READERS", "COPIES", "REPS")}}))
 rb.DATA = out
-pq.read_metadata = lambda p: None
-rb.needed_bytes = lambda md, query, ticks, size: 1
+rb.footer_needed = lambda p0, day, queries: dict.fromkeys(queries, 1)
 rb.run_child = lambda p, query, reader, day, label, rnd: dict(
     wall=0.0, cpu=0.0, disk=0, settle_timeout=False, rss_base_kib=1, rss_peak_kib=2, result=0, timeout=False, error=None)
 
@@ -97,8 +131,8 @@ def run(env: dict[str, str]) -> tuple[dict, list[dict], list[str], list[list], s
         shutil.rmtree(t)
 
 
-def expected_copy_writes(days: list[str]) -> list[str]:
-    order = rb.write_order({day: EXPECTED_K[day] for day in days})
+def expected_copy_writes(days: list[str], k: dict = EXPECTED_K, fmts: list[str] = rb.FMTS_ALL) -> list[str]:
+    order = rb.write_order({day: k[day] for day in days}, fmts)
     return [f"{day}.{fmt}.c{j}.parquet" for day, fmt, j in order] + ["filler.bin"]
 
 
@@ -108,8 +142,8 @@ def check_filler_dd(args: str) -> None:
     assert words[2:] == ["bs=8M", f"count={rb.GAP_MIN // rb.FILLER_BLOCK}", "iflag=fullblock", "status=none"], args
 
 
-def first_row_gap(row: dict, days: list[str]) -> int:
-    order = rb.write_order({day: EXPECTED_K[day] for day in days})
+def first_row_gap(row: dict, days: list[str], k: dict = EXPECTED_K, fmts: list[str] = rb.FMTS_ALL) -> int:
+    order = rb.write_order({day: k[day] for day in days}, fmts)
     gaps = rb.initial_gaps(order, {c: READSET_BYTES[c[0]] for c in order}, rb.GAP_MIN)
     return gaps[(row["day"], row["fmt"], row["copy"])]
 
@@ -118,30 +152,31 @@ def combos(rows: list[dict]) -> set[tuple[str, str, str, str]]:
     return {(r["day"], r["fmt"], r["query"], r["reader"]) for r in rows}
 
 
-filters = {"DAYS": "2018-06-13", "FMTS": "Z256k,T256k,TS256k", "QUERIES": "cols3,raw", "READERS": "pa,pl,tpq_t64,os.read"}
+filters = {"DAYS": "2018-06-13", "FMTS": "Z256k,T256k", "QUERIES": "cols3,raw", "READERS": "pa,cpp_dec,os.read"}
 env, rows, writes, filler_reads, filler_args = run({**filters, "REPS": "2", "SUFFIX": "-t"})
 assert {k: env[k] for k in filters} == filters, env
-assert env["COPIES"] == "2018-06-13:7", "K comes from all 7 read-set files, whatever FMTS is"
-assert writes == expected_copy_writes(["2018-06-13"]), writes
+assert env["COPIES"] == "2018-06-13:19", "K comes from the FMTS read-set files only"
+assert writes == expected_copy_writes(["2018-06-13"], EXPECTED_K_2FMTS, ["Z256k", "T256k"]), writes
 check_filler_dd(filler_args)
-assert rows[0]["copy"] == 0 and rows[0]["gap_bytes"] == first_row_gap(rows[0], ["2018-06-13"]), "filler.bin counts toward the initial gaps"
+assert rows[0]["copy"] == 0 and rows[0]["gap_bytes"] == first_row_gap(
+    rows[0], ["2018-06-13"], EXPECTED_K_2FMTS, ["Z256k", "T256k"]), "filler.bin counts toward the initial gaps"
 assert not filler_reads and all(r["filler_bytes"] == 0 for r in rows), "enough copies: no filler"
 want = {
     ("2018-06-13", "Z256k", "cols3", "pa"),
-    ("2018-06-13", "Z256k", "cols3", "pl"),
+    ("2018-06-13", "Z256k", "cols3", "cpp_dec"),
     ("2018-06-13", "Z256k", "raw", "os.read"),
-    ("2018-06-13", "T256k", "cols3", "tpq_t64"),
+    ("2018-06-13", "T256k", "cols3", "pa"),
+    ("2018-06-13", "T256k", "cols3", "cpp_dec"),
     ("2018-06-13", "T256k", "raw", "os.read"),
-    ("2018-06-13", "TS256k", "cols3", "tpq_t64"),
-    ("2018-06-13", "TS256k", "raw", "os.read"),
 }
 assert len(rows) == 2 * len(want) and combos(rows) == want, sorted(combos(rows))
 assert {r["label"] for r in rows} == {"nvme-1M-t"} and {r["round"] for r in rows} == {0, 1}
 print("filtered run OK")
 
 env, rows, writes, filler_reads, filler_args = run({"REPS": "1"})
-assert env["DAYS"] == "2026-10-26,2018-06-13" and env["FMTS"] is None and env["QUERIES"] is None and env["READERS"] is None, env
-assert env["COPIES"] == "2026-10-26:2,2018-06-13:7", env
+assert env["DAYS"] == "2026-10-26,2018-06-13" and env["QUERIES"] is None and env["READERS"] is None, env
+assert env["FMTS"] == "Z256k T256k TS256k", env
+assert env["COPIES"] == "2026-10-26:3,2018-06-13:13", env
 assert writes == expected_copy_writes(["2026-10-26", "2018-06-13"]), writes
 want = {(day, f, q, r) for day in READSET_BYTES for f, q, r in rb.expected_combos()}
 assert len(rows) == len(want) and combos(rows) == want
@@ -157,3 +192,72 @@ for name, size, skip, count, disks in filler_reads:
     assert skip == cursor and 0 < count and skip + count <= blocks, (skip, count, cursor)
     cursor = (skip + count) % blocks
 print("unfiltered run OK")
+
+
+# The child's record (D7): pa readers carry /proc/self/io read_bytes around the timed call and pyarrow's thread
+# counts; pa_dec reads the file's bytes untimed but inside the disk count; cpp readers carry the tool's own wall_s,
+# cpu_s, read_bytes and thread counts, summed over the ten reads of tickers10.
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+t = Path(tempfile.mkdtemp())
+DAY = "2018-06-13"
+TICKS = json.loads((HERE / f"tickers_{DAY}.json").read_text())
+p = t / f"{DAY}.Z256k.c0.parquet"
+n = 40
+pq.write_table(pa.table({"ticker": [TICKS[i % 10] for i in range(n)], "sip_timestamp": list(range(n)),
+                         "price_e6": list(range(n)), "size_e6": list(range(n))}), p)
+os.environ.update(DISKS="sda", DATASET="none/none")
+SLOW_READ_S = 1.0
+
+
+def child_rec(query: str, reader: str, env: dict | None = None) -> dict:
+    code = (
+        f"import sys, time; sys.path.insert(0, {str(HERE)!r}); import readbench as rb; "
+        "rb.remount = lambda ds: None; rb.wait_for_disks_to_settle = lambda ds: False; "
+        "n = [0]; rb.disk_bytes = lambda ds: n[0]; orig = rb.read_file; "
+        f"rb.read_file = lambda q: (n.__setitem__(0, n[0] + 777), time.sleep({SLOW_READ_S}), orig(q))[2]; "
+        f"rb.main(['readbench.py', '--one', {str(p)!r}, {query!r}, {reader!r}, {DAY!r}])"
+    )
+    old = {k: os.environ.get(k) for k in (env or {})}
+    os.environ.update(env or {})
+    try:
+        rec = rb.run_child(p, query, reader, DAY, "hdd-4M", 0, [sys.executable, "-c", code], timeout_s=120)
+    finally:
+        for k, v in old.items():
+            os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
+    assert rec["error"] is None and not rec["timeout"], rec
+    return rec
+
+
+rec = child_rec("cols3", "pa")
+assert rec["result"] == n and rec["disk"] == 0 and isinstance(rec["read_bytes"], int), rec
+assert rec["cpu_threads"] == pa.cpu_count() and rec["io_threads"] == pa.io_thread_count(), rec
+rec = child_rec("cols3", "pa_mem")
+assert rec["result"] == n and rec["disk"] == 777 and rec["wall"] >= SLOW_READ_S, rec
+rec = child_rec("cols3", "pa_dec")
+assert rec["result"] == n and rec["disk"] == 777 and rec["wall"] < SLOW_READ_S, "pa_dec: the byte read is untimed"
+rec = child_rec("ticker1", "pa_coal")
+assert rec["result"] == n // 10 and rec["cpu_threads"] == pa.cpu_count(), rec
+print("pa child records OK")
+
+fake = t / "fake_tpq_query"
+fake.write_text(f'#!/bin/bash\necho "$*" >> {t}/tpq_args.txt\n'
+                'echo \'{"rows": 4, "wall_s": 1.5, "cpu_s": 2.5, "read_bytes": 4096, "cpu_threads": 64, "io_threads": 8}\'\n')
+fake.chmod(0o755)
+rec = child_rec("tickers10", "cpp_coal", {"TPQ_QUERY": str(fake)})
+assert rec["result"] == [4] * 10 and rec["wall"] == 15.0 and rec["cpu"] == 25.0 and rec["read_bytes"] == 40960, rec
+assert rec["cpu_threads"] == 64 and rec["io_threads"] == 8 and rec["proc_wall"] >= 0, rec
+calls = (t / "tpq_args.txt").read_text().splitlines()
+assert calls == [" ".join(rb.cpp_argv("cpp_coal", str(p), None, tk)[1:]) for tk in TICKS], calls
+real = child_rec("cols3", "cpp_dec")
+assert real["result"] == n and real["disk"] == 0 and real["cpu_threads"] == 64 and real["io_threads"] > 0, real
+real = child_rec("ticker1", "cpp")
+assert real["result"] == n // 10, real
+print("cpp child records OK")
+
+md = pq.read_metadata(p)
+cols3 = sum(md.row_group(0).column(md.schema.names.index(c)).total_compressed_size for c in ("sip_timestamp", "price_e6", "size_e6"))
+assert rb.footer_needed(p, DAY, ["full", "cols3", "ticker1"]) == {"full": p.stat().st_size, "cols3": cols3,
+                                                                 "ticker1": sum(md.row_group(0).column(i).total_compressed_size for i in range(md.num_columns))}
+print("footer_needed (a --needed child in PY_FORK) OK")

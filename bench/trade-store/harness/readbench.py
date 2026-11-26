@@ -1,5 +1,15 @@
 """readbench.py DIR LABEL  -- REPS shuffled rounds of one child per read of a rested copy (D2, D3); appends D12 rows to results.jsonl.
-readbench.py --one COPYFILE QUERY READER DAY  -- the child: remount, settle, one timed read."""
+readbench.py --one COPYFILE QUERY READER DAY  -- the child: remount, settle, one timed read.
+readbench.py --needed FILE DAY QUERY...  -- one JSON object {query: needed bytes} from FILE's footer.
+
+The readers are D7 of docs/plans/2026-11-22-P2-trade-store-gate.md: pa, pa_nopb, pa_coal, pa_mem, pa_dec (pyarrow) and
+cpp, cpp_nopb, cpp_coal, cpp_dec (TPQ_QUERY with --threads 64), on every format; the *_mem and *_dec readers on full
+and cols3 only. The child runs in PY_STOCK for Z256k and PY_FORK for T256k and TS256k, whatever the reader. A pa
+record carries /proc/self/io read_bytes around the timed call and pa.cpu_count(), pa.io_thread_count(); a cpp record
+carries the tool's own wall_s, cpu_s, read_bytes and thread counts (summed over the reads of tickers10) as wall, cpu,
+read_bytes, and the child's wall around the tool runs as proc_wall. pa_dec and cpp_dec read the file's bytes untimed,
+but disk counts that read. The parent runs in PY_STOCK, which cannot parse a PCODEC footer, so the needed bytes come
+from a --needed child in PY_FORK."""
 
 import faulthandler
 import gc
@@ -19,12 +29,24 @@ sys.path.insert(0, str(B))
 
 from common import COLS3, DATA, tickers  # noqa: E402
 
-FMTS_ALL = ["base", "Z", "Z256k", "T256k", "S256k", "PT", "TS256k"]
+ROOT = B.parents[2]
+PY_STOCK = os.environ.get("PY_STOCK", str(ROOT / "target/bench/venv-stock-cp314/bin/python"))
+PY_FORK = os.environ.get("PY_FORK", str(ROOT / "target/cpp/venv-fork-cp314/bin/python"))
+TPQ_QUERY = os.environ.get("TPQ_QUERY", str(ROOT / "target/cpp/build-tpq-query/tpq_query"))
+
+FMTS_ALL = ["Z256k", "T256k", "TS256k"]
 TPQ_FMTS = {"T256k", "TS256k"}
 QUERIES_ALL = ["raw", "full", "cols3", "ticker1", "tickers10"]
-STD_READERS = ["pa", "pa_nopb", "pa_coal", "pa_mem", "pl", "pl_mem"]
-TPQ_READERS = ["tpq_t64", "tpq_t16", "tpq_mem"]
-MEM_READERS = {"pa_mem", "pl_mem", "tpq_mem"}
+PA_READERS = ["pa", "pa_nopb", "pa_coal", "pa_mem", "pa_dec"]
+CPP_READERS = ["cpp", "cpp_nopb", "cpp_coal", "cpp_dec"]
+MEM_READERS = {"pa_mem", "pa_dec", "cpp_dec"}
+CPP_THREADS = 64
+CPP_OPTS = {
+    "cpp": [],
+    "cpp_nopb": ["--pre-buffer", "off"],
+    "cpp_coal": ["--hole-size-limit", str(4 << 20), "--range-size-limit", str(64 << 20)],
+    "cpp_dec": ["--from-memory"],
+}
 TIMEOUT_S = 900
 HANG_DUMP_LEAD_S = 60
 SETTLE_SLEEP_S = 2.0
@@ -38,14 +60,49 @@ FILLER_BLOCK = 8 << 20
 def readers_for(fmt: str, query: str) -> list[str]:
     if query == "raw":
         return ["os.read"]
-    readers = TPQ_READERS if fmt in TPQ_FMTS else STD_READERS
+    readers = PA_READERS + CPP_READERS
     if query in ("ticker1", "tickers10"):
         return [r for r in readers if r not in MEM_READERS]
-    return list(readers)
+    return readers
 
 
 def expected_combos(fmts=FMTS_ALL) -> set[tuple[str, str, str]]:
     return {(f, q, r) for f in fmts for q in QUERIES_ALL for r in readers_for(f, q)}
+
+
+def fmts_env() -> list[str]:
+    """FMTS (commas or spaces; run_bench.sh exports it), in FMTS_ALL order; FMTS_ALL when unset."""
+    v = os.environ.get("FMTS", "").replace(",", " ").split()
+    return [f for f in FMTS_ALL if f in v] if v else list(FMTS_ALL)
+
+
+def child_python(fmt: str) -> str:
+    return PY_FORK if fmt in TPQ_FMTS else PY_STOCK
+
+
+def child_argv(p: Path, query: str, reader: str, day: str) -> list[str]:
+    fmt = p.name.split(".")[1]
+    return [child_python(fmt), "-u", str(Path(__file__).resolve()), "--one", str(p), query, reader, day]
+
+
+def cpp_argv(reader: str, p: str, cols: list[str] | None, ticker: str | None) -> list[str]:
+    argv = [TPQ_QUERY, "--file", str(p), "--threads", str(CPP_THREADS)]
+    if cols:
+        argv += ["--columns", ",".join(cols)]
+    if ticker is not None:
+        argv += ["--ticker", ticker]
+    return argv + CPP_OPTS[reader]
+
+
+def read_file(p: str) -> bytes:
+    return Path(p).read_bytes()
+
+
+def proc_read_bytes() -> int:
+    for line in Path("/proc/self/io").read_text().splitlines():
+        if line.startswith("read_bytes:"):
+            return int(line.split()[1])
+    raise RuntimeError("/proc/self/io has no read_bytes")
 
 
 def disk_bytes(disks: set[str]) -> int:
@@ -83,7 +140,6 @@ def raw_read(path: str) -> int:
 
 
 def make_one_ticker_reader(reader: str, p: str):
-    import polars as pl
     import pyarrow.compute as pc
     import pyarrow.dataset as ds
     import pyarrow.parquet as pq
@@ -94,13 +150,6 @@ def make_one_ticker_reader(reader: str, p: str):
         return lambda t: pq.read_table(p, filters=[("ticker", "==", t)], pre_buffer=False).num_rows
     if reader == "pa_coal":
         return lambda t: ds.dataset(p, format=coal_format()).to_table(filter=pc.field("ticker") == t).num_rows
-    if reader == "pl":
-        return lambda t: pl.scan_parquet(p).filter(pl.col("ticker") == t).collect().height
-    if reader in ("tpq_t64", "tpq_t16"):
-        import tparquet.polars as tpl
-
-        threads = 64 if reader == "tpq_t64" else 16
-        return lambda t: tpl.scan_parquet(p, threads=threads).filter(pl.col("ticker") == t).collect().height
     raise ValueError(f"no ticker reader {reader}")
 
 
@@ -116,14 +165,21 @@ def coal_format():
     )
 
 
+class Untimed:
+    """A read whose prepare() (the file's bytes) runs before the timer starts but inside the disk count."""
+
+    def __init__(self, prepare, timed):
+        self.prepare, self.timed, self.data = prepare, timed, None
+
+    def __call__(self):
+        data, self.data = self.data, None
+        return self.timed(data)
+
+
 def make_table_reader(reader: str, p: str, cols):
-    import polars as pl
     import pyarrow as pa
     import pyarrow.dataset as ds
     import pyarrow.parquet as pq
-    import tparquet as tpq
-
-    from common import WholeFile
 
     if reader == "pa":
         return lambda: pq.read_table(p, columns=cols).num_rows
@@ -132,23 +188,41 @@ def make_table_reader(reader: str, p: str, cols):
     if reader == "pa_coal":
         return lambda: ds.dataset(p, format=coal_format()).to_table(columns=cols).num_rows
     if reader == "pa_mem":
-        return lambda: pq.read_table(pa.BufferReader(Path(p).read_bytes()), columns=cols).num_rows
-    if reader == "pl":
-        return lambda: pl.read_parquet(p, columns=cols).height
-    if reader == "pl_mem":
-        return lambda: pl.read_parquet(Path(p).read_bytes(), columns=cols).height
-    if reader == "tpq_t64":
-        return lambda: tpq.read_table(p, columns=cols, threads=64).num_rows
-    if reader == "tpq_t16":
-        return lambda: tpq.read_table(p, columns=cols, threads=16).num_rows
-    if reader == "tpq_mem":
-        return lambda: tpq.read_table(WholeFile(Path(p).read_bytes()), columns=cols, threads=64).num_rows
+        return lambda: pq.read_table(pa.BufferReader(read_file(p)), columns=cols).num_rows
+    if reader == "pa_dec":
+        return Untimed(lambda: read_file(p), lambda data: pq.read_table(pa.BufferReader(data), columns=cols).num_rows)
     raise ValueError(f"no table reader {reader}")
+
+
+def run_cpp(reader: str, p: str, reads: list[tuple[list[str] | None, str | None]]) -> dict:
+    """One TPQ_QUERY run per read; the tool's figures summed. result: the rows (a list for several reads)."""
+    rows, tot = [], {"wall": 0.0, "cpu": 0.0, "read_bytes": 0}
+    threads = None
+    for cols, t in reads:
+        out = subprocess.run(cpp_argv(reader, p, cols, t), capture_output=True, text=True)
+        if out.returncode != 0:
+            raise RuntimeError(f"tpq_query rc={out.returncode}: {out.stderr.strip()[-500:]}")
+        r = json.loads(out.stdout.strip().splitlines()[-1])
+        rows.append(r["rows"])
+        tot["wall"] += r["wall_s"]
+        tot["cpu"] += r["cpu_s"]
+        tot["read_bytes"] += r["read_bytes"]
+        threads = {"cpu_threads": r["cpu_threads"], "io_threads": r["io_threads"]}
+    return {"result": rows[0] if len(rows) == 1 else rows, **tot, **threads}
+
+
+def make_cpp_query(p: str, query: str, reader: str, day: str):
+    ticks = tickers(day)
+    reads = {"full": [(None, None)], "cols3": [(COLS3, None)], "ticker1": [(None, ticks[3])],
+             "tickers10": [(None, t) for t in ticks]}[query]
+    return lambda: run_cpp(reader, p, reads)
 
 
 def make_query(p: str, query: str, reader: str, day: str):
     if query == "raw":
         return lambda: raw_read(p)
+    if reader in CPP_READERS:
+        return make_cpp_query(p, query, reader, day)
     if query in ("full", "cols3"):
         return make_table_reader(reader, p, None if query == "full" else COLS3)
     one = make_one_ticker_reader(reader, p)
@@ -187,17 +261,28 @@ def child(p: str, query: str, reader: str, day: str) -> None:
     disks = set(os.environ["DISKS"].split(","))
     dataset = os.environ["DATASET"]
     fn = make_query(p, query, reader, day)
+    prepare = getattr(fn, "prepare", None)
     rss_base_kib = rss_now_kib()
     remount(dataset)
     settle_timeout = wait_for_disks_to_settle(disks)
     b = disk_bytes(disks)
+    if prepare is not None:
+        fn.data = prepare()
+    io0 = proc_read_bytes()
     w, c = time.perf_counter(), time.process_time()
     result = fn()
     wall = time.perf_counter() - w
     cpu = time.process_time() - c
+    io = proc_read_bytes() - io0
     disk = disk_bytes(disks) - b
     faulthandler.cancel_dump_traceback_later()
     rec = {"wall": wall, "cpu": cpu, "disk": disk, "settle_timeout": settle_timeout, "result": result, "rss_base_kib": rss_base_kib}
+    if reader in CPP_READERS:
+        rec.update(result, proc_wall=wall)
+    else:
+        import pyarrow as pa
+
+        rec.update(read_bytes=io, cpu_threads=pa.cpu_count(), io_threads=pa.io_thread_count())
     print(json.dumps(rec), flush=True)
     print(f"PEAK_RSS_KIB {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}", flush=True)
 
@@ -236,7 +321,7 @@ def run_child(
     timeout_s: float | None = None,
 ) -> dict:
     timeout_s = TIMEOUT_S if timeout_s is None else timeout_s
-    argv = argv or [sys.executable, "-u", str(Path(__file__).resolve()), "--one", str(p), query, reader, day]
+    argv = argv or child_argv(p, query, reader, day)
     fmt = p.name.split(".")[1]
     with tempfile.TemporaryFile() as err:
         proc = subprocess.Popen(
@@ -265,6 +350,7 @@ def run_child(
             err.seek(0)
             (DATA / "logs" / f"timeout-{label}-r{rnd}-{day}-{fmt}-{query}-{reader}.txt").write_bytes(err.read())
         rec = {"wall": None, "cpu": None, "disk": None, "settle_timeout": None, "result": None, "rss_base_kib": None}
+        rec.update(dict.fromkeys(RECORD_EXTRA))
         error = None
         if not timed_out and code != 0:
             err.seek(0)
@@ -280,6 +366,9 @@ def run_child(
     return rec
 
 
+RECORD_EXTRA = ("read_bytes", "cpu_threads", "io_threads", "proc_wall")
+
+
 def parse_copies(spec: str) -> dict[str, int]:
     return {day: int(k) for day, k in (item.split(":") for item in spec.split(","))}
 
@@ -288,9 +377,9 @@ def copy_path(d: Path, day: str, fmt: str, j: int) -> Path:
     return d / f"{day}.{fmt}.c{j}.parquet"
 
 
-def write_order(copies: dict[str, int]) -> list[tuple[str, str, int]]:
-    """D2: the order run_bench.sh writes the copies in."""
-    return [(day, fmt, j) for j in range(max(copies.values())) for day in copies if j < copies[day] for fmt in FMTS_ALL]
+def write_order(copies: dict[str, int], fmts: list[str] = FMTS_ALL) -> list[tuple[str, str, int]]:
+    """D2: the order run_bench.sh writes the copies of the fmts formats in."""
+    return [(day, fmt, j) for j in range(max(copies.values())) for day in copies if j < copies[day] for fmt in fmts]
 
 
 def initial_gaps(
@@ -359,9 +448,22 @@ def record_read(gaps: dict, read: tuple[str, str, int], disk: int) -> None:
         gaps[c] = 0 if c == read else gaps[c] + disk
 
 
-def parent(d: Path, label: str) -> None:
+def footer_needed(p0: Path, day: str, queries: list[str]) -> dict[str, int]:
+    """needed_bytes of each query from p0's footer, by a --needed child in PY_FORK (stock pyarrow cannot parse PCODEC)."""
+    out = subprocess.run([PY_FORK, "-u", str(Path(__file__).resolve()), "--needed", str(p0), day, *queries],
+                         capture_output=True, text=True, check=True)
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def needed_main(p: str, day: str, queries: list[str]) -> None:
     import pyarrow.parquet as pq
 
+    md = pq.read_metadata(p)
+    size = Path(p).stat().st_size
+    print(json.dumps({q: needed_bytes(md, q, tickers(day), size) for q in queries}), flush=True)
+
+
+def parent(d: Path, label: str) -> None:
     for var in ("DISKS", "DATASET", "COPIES"):
         if var not in os.environ:
             sys.exit(f"env {var} is required")
@@ -371,24 +473,20 @@ def parent(d: Path, label: str) -> None:
     copies = parse_copies(os.environ["COPIES"])
     if missing := [day for day in days if day not in copies]:
         sys.exit(f"COPIES {os.environ['COPIES']} has no copies of {missing}")
-    only = {k: set(os.environ[k].split(",")) for k in ("FMTS", "QUERIES", "READERS") if os.environ.get(k)}
+    only = {k: set(os.environ[k].split(",")) for k in ("QUERIES", "READERS") if os.environ.get(k)}
+    fmts = fmts_env()
+    queries = [q for q in QUERIES_ALL if "QUERIES" not in only or q in only["QUERIES"]]
     combos = []
     for day in days:
-        ticks = tickers(day)
-        for fmt in FMTS_ALL:
-            if "FMTS" in only and fmt not in only["FMTS"]:
-                continue
-            p0 = copy_path(d, day, fmt, 0)
-            md = pq.read_metadata(p0)
-            for query in QUERIES_ALL:
-                if "QUERIES" in only and query not in only["QUERIES"]:
-                    continue
-                needed = needed_bytes(md, query, ticks, p0.stat().st_size)
+        for fmt in fmts:
+            needed_of = footer_needed(copy_path(d, day, fmt, 0), day, queries)
+            for query in queries:
+                needed = needed_of[query]
                 for reader in readers_for(fmt, query):
                     if "READERS" in only and reader not in only["READERS"]:
                         continue
                     combos.append({"day": day, "fmt": fmt, "query": query, "reader": reader, "needed": needed})
-    order = write_order(copies)
+    order = write_order(copies, fmts)
     filler = Filler(d / "filler.bin", set(os.environ["DISKS"].split(",")))
     gaps = initial_gaps(order, {c: copy_path(d, *c).stat().st_size for c in order}, filler.path.stat().st_size)
     print(f"{label}: {len(combos)} combinations x {reps} rounds; copies {copies}", flush=True)
@@ -420,6 +518,7 @@ def parent(d: Path, label: str) -> None:
                 "wall": rec["wall"],
                 "cpu": rec["cpu"],
                 "disk": rec["disk"],
+                **{k: rec.get(k) for k in RECORD_EXTRA},
                 "settle_timeout": rec["settle_timeout"],
                 "rss_base_kib": rec["rss_base_kib"],
                 "rss_peak_kib": rec["rss_peak_kib"],
@@ -437,6 +536,9 @@ def parent(d: Path, label: str) -> None:
 
 
 def main(argv: list[str]) -> None:
+    if argv[1] == "--needed":
+        needed_main(argv[2], argv[3], argv[4:])
+        return
     if argv[1] == "--one":
         child(argv[2], argv[3], argv[4], argv[5])
         # Skip interpreter shutdown: after a pa_mem read, Arrow's ThreadPool::Shutdown can wait forever on a
