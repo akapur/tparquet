@@ -8,8 +8,9 @@ and cols3 only. The child runs in PY_STOCK for Z256k and PY_FORK for T256k and T
 record carries /proc/self/io read_bytes around the timed call and pa.cpu_count(), pa.io_thread_count(); a cpp record
 carries the tool's own wall_s, cpu_s, read_bytes and thread counts (summed over the reads of tickers10) as wall, cpu,
 read_bytes, and the child's wall around the tool runs as proc_wall. pa_dec and cpp_dec read the file's bytes untimed,
-but disk counts that read. The parent runs in PY_STOCK, which cannot parse a PCODEC footer, so the needed bytes come
-from a --needed child in PY_FORK."""
+but disk counts that read. The parent runs in PY_STOCK and takes the needed bytes from a --needed child in PY_FORK.
+That child is a hedge: stock pyarrow reads a PCODEC footer and runs needed_bytes on it (names, sizes and statistics
+only), but aborts ("Unsupported compression codec value: 20547") on reading ColumnChunkMetaData.compression."""
 
 import faulthandler
 import gc
@@ -449,7 +450,10 @@ def record_read(gaps: dict, read: tuple[str, str, int], disk: int) -> None:
 
 
 def footer_needed(p0: Path, day: str, queries: list[str]) -> dict[str, int]:
-    """needed_bytes of each query from p0's footer, by a --needed child in PY_FORK (stock pyarrow cannot parse PCODEC)."""
+    """needed_bytes of each query from p0's footer, by a --needed child in PY_FORK.
+
+    A hedge: stock pyarrow reads a PCODEC footer, but aborts on reading a PCODEC chunk's
+    ColumnChunkMetaData.compression, which needed_bytes does not read today."""
     out = subprocess.run([PY_FORK, "-u", str(Path(__file__).resolve()), "--needed", str(p0), day, *queries],
                          capture_output=True, text=True, check=True)
     return json.loads(out.stdout.strip().splitlines()[-1])
