@@ -2,11 +2,12 @@
 Checks that DAYS, FMTS, QUERIES and READERS reach readbench.py and filter its combinations, that the copies are
 written for the DAYS days only, for the FMTS formats (default Z256k T256k TS256k), in the D2 order, then filler.bin,
 and that the parent reads filler whenever no remaining combination has a rested copy. FMTS sets the order of the copies
-for run_bench.sh and readbench.py alike, and both reject a name readbench.py does not read. First: D7 of
+for run_bench.sh and readbench.py alike, and both reject a name readbench.py does not read. A signal that stops
+run_bench.sh, or its process group, stops every process it started. First: D7 of
 docs/plans/2026-11-22-P2-trade-store-gate.md, the readers per format and query, the child's interpreter per format,
 and the tpq_query argument lists of the cpp readers."""
 
-import json, os, shutil, subprocess, sys, tempfile
+import contextlib, json, os, shutil, signal, subprocess, sys, tempfile, time, uuid
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -132,11 +133,16 @@ rb.main(args)
     return t, stubs
 
 
-def run_script(t: Path, stubs: Path, env: dict[str, str]) -> subprocess.CompletedProcess:
+def script_env(t: Path, stubs: Path, env: dict[str, str]) -> dict[str, str]:
     clean = {k: v for k, v in os.environ.items() if k not in ("DAYS", "FMTS", "QUERIES", "READERS", "REPS", "SUFFIX")}
+    return {**clean, **env, "B": str(HERE), "PY_STOCK": f"{stubs}/py", "DATA": str(t),
+            "PATH": f"{stubs}:{os.environ['PATH']}"}
+
+
+def run_script(t: Path, stubs: Path, env: dict[str, str]) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["bash", str(t / "run_bench.sh"), "nvme", "1M"],
-        env={**clean, **env, "B": str(HERE), "PY_STOCK": f"{stubs}/py", "DATA": str(t), "PATH": f"{stubs}:{os.environ['PATH']}"},
+        env=script_env(t, stubs, env),
         capture_output=True,
         text=True,
     )
@@ -236,6 +242,115 @@ for name, size, skip, count, disks in filler_reads:
     assert skip == cursor and 0 < count and skip + count <= blocks, (skip, count, cursor)
     cursor = (skip + count) % blocks
 print("unfiltered run OK")
+
+
+# Stopping a run stops every process it started: one left holding a copy open fails the next remount as busy.
+# readbench.py runs each child in its own session, which a signal to run_bench.sh's process group (a stopped
+# background task, a tmux hangup, kill -- -PGID, Ctrl-C) does not reach; a signal to run_bench.sh alone does not
+# reach readbench.py; a SIGKILL of readbench.py reaches neither its child nor the child's tpq_query. Under nohup,
+# a hangup stops nothing.
+STOP_CHILD = (
+    f"import sys; sys.path.insert(0, {str(HERE)!r}); import readbench as rb; rb.remount = lambda ds: None; "
+    "rb.wait_for_disks_to_settle = lambda ds: False; rb.disk_bytes = lambda ds: 0; rb.main(sys.argv)"
+)
+
+
+def alive(pid: int) -> bool:
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1][0] != "Z"
+    except FileNotFoundError:
+        return False
+
+
+def tagged(tag: str) -> list[int]:
+    """The live processes whose environment holds STOP_TAG=tag: every process a run started with it has started."""
+    key = f"STOP_TAG={tag}".encode()
+    pids = []
+    for d in Path("/proc").iterdir():
+        with contextlib.suppress(OSError):  # gone, or not ours
+            if d.name.isdigit() and key in (d / "environ").read_bytes().split(b"\0"):
+                pids.append(int(d.name))
+    return pids
+
+
+def stop_run(stop, hup=signal.SIG_DFL) -> tuple[int, list[int], bool, str]:
+    """Starts run_bench.sh on one cpp read whose tpq_query hangs, in its own process group, with SIGHUP set to hup;
+    calls stop(run_bench.sh's Popen, readbench.py's pid, tpq_query's pid) once tpq_query runs. Returns run_bench.sh's
+    exit code, the processes it started that are alive 5 s later (killed then), whether its cleanup ran, its output."""
+    t, stubs = make_sandbox()
+    try:
+        out = t / "out"
+        hung = t / "hung_tpq_query"
+        hung.write_text(f"#!/bin/bash\necho $$ > {out}/tpq.pid\nexec sleep 30\n")
+        hung.chmod(0o755)
+        (t / "shim.py").write_text(f"""import os, sys
+sys.path.insert(0, {str(HERE)!r})
+import readbench as rb
+args = [a for a in sys.argv[1:] if a != "-u"]
+if args[1] != "--fmts":
+    open({str(out / "parent.pid")!r}, "w").write(str(os.getpid()))
+rb.footer_needed = lambda p0, day, queries: dict.fromkeys(queries, 1)
+rb.child_argv = lambda p, query, reader, day: [
+    sys.executable, "-c", {STOP_CHILD!r}, "--one", str(p), query, reader, day]
+rb.main(args)
+""")
+        tag = uuid.uuid4().hex
+        env = {"DAYS": "2026-10-26", "FMTS": "T256k", "QUERIES": "cols3", "READERS": "cpp", "REPS": "1",
+               "TPQ_QUERY": str(hung), "STOP_TAG": tag}
+
+        def dispositions() -> None:  # whatever the test's own: Ctrl-C reaches it, SIGHUP as nohup sets it or not
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
+            signal.signal(signal.SIGHUP, hup)
+
+        with open(out / "run.log", "w") as log:
+            proc = subprocess.Popen(["bash", str(t / "run_bench.sh"), "nvme", "1M"], env=script_env(t, stubs, env),
+                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                    start_new_session=True, preexec_fn=dispositions)
+        tpq = out / "tpq.pid"
+        deadline = time.time() + 30
+        while not (tpq.exists() and tpq.read_text().strip()) and time.time() < deadline:
+            time.sleep(0.1)
+        assert tpq.exists(), (out / "run.log").read_text()[-2000:]
+        stop(proc, int((out / "parent.pid").read_text()), int(tpq.read_text()))
+        rc = proc.wait(timeout=20)
+        deadline = time.time() + 5
+        while (left := tagged(tag)) and time.time() < deadline:
+            time.sleep(0.1)
+        for pid in left:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+        return rc, left, not list((t / "mnt").iterdir()), (out / "run.log").read_text()
+    finally:
+        shutil.rmtree(t)
+
+
+def group(sig: int):
+    return lambda proc, parent, tpq: os.killpg(proc.pid, sig)
+
+
+for name, stop, want_rc in (
+    ("SIGTERM to the process group", group(signal.SIGTERM), 143),
+    ("SIGHUP to the process group", group(signal.SIGHUP), 129),
+    ("SIGINT to the process group (Ctrl-C)", group(signal.SIGINT), 130),
+    ("SIGTERM to run_bench.sh alone", lambda proc, parent, tpq: proc.send_signal(signal.SIGTERM), 143),
+    ("SIGKILL to readbench.py alone", lambda proc, parent, tpq: os.kill(parent, signal.SIGKILL), 137),
+):
+    rc, left, cleaned, log = stop_run(stop)
+    assert not left, f"{name}: {len(left)} processes outlived the run (killed now)\n{log[-2000:]}"
+    assert rc == want_rc and cleaned, (name, rc, cleaned, log[-2000:])
+    print(f"{name} stops every process OK")
+
+
+def hangup_under_nohup(proc, parent, tpq) -> None:
+    os.killpg(proc.pid, signal.SIGHUP)
+    time.sleep(1)
+    assert proc.poll() is None and alive(parent) and alive(tpq), "a hangup stopped a run under nohup"
+    os.killpg(proc.pid, signal.SIGTERM)
+
+
+rc, left, cleaned, log = stop_run(hangup_under_nohup, signal.SIG_IGN)
+assert not left and rc == 143 and cleaned, (left, rc, cleaned, log[-2000:])
+print("SIGHUP ignored under nohup OK")
 
 
 # The child's record (D7): pa readers carry /proc/self/io read_bytes around the timed call and pyarrow's thread

@@ -55,6 +55,21 @@ cleanup() {
     sudo -n zfs set recordsize=1M $DS
 }
 trap cleanup EXIT
+# A signal to this script stops readbench.py too, and its children die with it. Bash runs a trap only once its
+# foreground command ends, so readbench.py runs in the background, where it ignores SIGINT: a Ctrl-C reaches it as
+# SIGTERM.
+rb=""
+stop() {
+    trap '' TERM HUP INT
+    if [[ -n $rb ]]; then
+        kill -TERM "$rb" 2>/dev/null || true
+        wait "$rb" || true
+    fi
+    exit "$1"
+}
+trap 'stop 143' TERM
+trap 'stop 129' HUP
+trap 'stop 130' INT
 for rs in "$@"; do
     sudo -n zfs set recordsize=$rs $DS
     dir=$MOUNT/rs$rs
@@ -76,7 +91,10 @@ for rs in "$@"; do
     sudo -n zpool sync $POOL
     echo "=== $storage recordsize $rs $(date +%T)"
     OMP_NUM_THREADS=64 DISKS=$DISKS DATASET=$DS COPIES=$copies DAYS=${DAYS:-2026-10-26,2018-06-13} \
-        $PY -u $B/readbench.py "$dir" "$storage-$rs${SUFFIX:-}"
+        $PY -u $B/readbench.py "$dir" "$storage-$rs${SUFFIX:-}" &
+    rb=$!
+    wait $rb
+    rb=""
     rm -rf "$dir"
     dir=""
 done

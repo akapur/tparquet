@@ -13,6 +13,7 @@ but disk counts that read. The parent runs in PY_STOCK and takes the needed byte
 That child is a hedge: stock pyarrow reads a PCODEC footer and runs needed_bytes on it (names, sizes and statistics
 only), but aborts ("Unsupported compression codec value: 20547") on reading ColumnChunkMetaData.compression."""
 
+import ctypes
 import faulthandler
 import gc
 import json
@@ -58,6 +59,8 @@ SETTLE_QUIET_S = 1.0
 SETTLE_CAP_S = 30.0
 GAP_MIN = 6 << 30
 FILLER_BLOCK = 8 << 20
+LIBC = ctypes.CDLL(None)
+PR_SET_PDEATHSIG = 1
 
 
 def readers_for(fmt: str, query: str) -> list[str]:
@@ -209,7 +212,7 @@ def run_cpp(reader: str, p: str, reads: list[tuple[list[str] | None, str | None]
     rows, tot = [], {"wall": 0.0, "cpu": 0.0, "read_bytes": 0}
     threads = None
     for cols, t in reads:
-        out = subprocess.run(cpp_argv(reader, p, cols, t), capture_output=True, text=True)
+        out = subprocess.run(cpp_argv(reader, p, cols, t), capture_output=True, text=True, preexec_fn=die_with_parent())
         if out.returncode != 0:
             raise RuntimeError(f"tpq_query rc={out.returncode}: {out.stderr.strip()[-500:]}")
         r = json.loads(out.stdout.strip().splitlines()[-1])
@@ -335,13 +338,15 @@ def run_child(
     fmt = p.name.split(".")[1]
     with tempfile.TemporaryFile() as err:
         # Its own session, so that a kill reaches what the child started too (a cpp reader's tpq_query), which
-        # would otherwise keep the copy open and fail the next child's remount as busy.
+        # would otherwise keep the copy open and fail the next child's remount as busy. A signal to this process's
+        # group does not reach that session: the child dies with this process instead, and tpq_query with the child.
         proc = subprocess.Popen(
             argv,
             stdout=subprocess.PIPE,
             stderr=err,
             env={**os.environ, "CHILD_TIMEOUT_S": str(timeout_s)},
             start_new_session=True,
+            preexec_fn=die_with_parent(),
         )
         fired = threading.Event()
 
@@ -392,6 +397,19 @@ def kill_group(pgid: int) -> None:
         os.killpg(pgid, signal.SIGKILL)
     except ProcessLookupError:
         pass
+
+
+def die_with_parent():
+    """A preexec_fn: the process gets SIGKILL (PR_SET_PDEATHSIG) when the thread that started it ends; from the main
+    thread, when this process dies, of whatever cause, SIGKILL included."""
+    parent = os.getpid()
+
+    def preexec() -> None:
+        LIBC.prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
+        if os.getppid() != parent:  # this one died before the prctl
+            os._exit(1)
+
+    return preexec
 
 
 def parse_copies(spec: str) -> dict[str, int]:
