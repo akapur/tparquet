@@ -39,7 +39,9 @@ only if the forked pyarrow falls short of the targets.
 
 ## Work, in order
 
-Done (P1 `docs/plans/2026-11-22-P1-arrow-fork-pyarrow.md`, P2 `docs/plans/2026-11-22-P2-trade-store-gate.md`): the gate **FAILS** on G3 alone (tickers10 1.061× Z256k, limit 1.00); see `bench/trade-store/GATE-RESULTS.md`.
+Done (P1 `docs/plans/2026-11-22-P1-arrow-fork-pyarrow.md`, P2
+`docs/plans/2026-11-22-P2-trade-store-gate.md`): the gate **FAILS** on G3 alone (tickers10 1.061×
+Z256k, limit 1.00); see `bench/trade-store/GATE-RESULTS.md`.
 
 Settled with the user on 2026-11-22:
 

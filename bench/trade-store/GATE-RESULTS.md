@@ -76,6 +76,13 @@ Every M is the median wall over 5 rounds.
   The gap between the medians is 36 ms. The range for Z256k is 0.568–0.611 s and for T256k
   0.578–0.645 s. The gate is computed on medians, and on medians it fails. On 2018-06-13, G3 is
   1.011 (T256k 0.465 s, Z256k 0.460 s).
+
+  How much of the 1.061 is noise, for information only (the verdict stands):
+  - Method: the 10 walls above (`results.jsonl`, `hdd-4M`); all 252 splits; 1e5 bootstrap draws.
+  - A two-sided permutation test on the 5 rounds gives p ≈ 0.12 on medians and p ≈ 0.10 on means.
+  - The bootstrap 95% CI on the ratio of medians is 0.987–1.103.
+  - T256k is slower in 4 of 5 rounds, and on 2018-06-13 G3 is also above 1 (1.011).
+  - With a ≤ 1.00 limit on a median of 5, a true tie fails about half the time.
 - **G1, G2 (pass).** On full, T256k needs 1373.4 MB and Z256k 1608.5 MB. Decode-only time
   (`pa_dec`) is 0.825 s for T256k and 0.946 s for Z256k. On cols3, T256k's disk bytes are
   1673.5 MB and Z256k's 2810.2 MB (amp 3.025 against 4.245).
@@ -89,8 +96,9 @@ Every M is the median wall over 5 rounds.
 
 ## TS256k against T256k: does the Rust reader's 2.4× persist?
 
-No. The tparquet Rust reader read TS256k full in 2.4× the time of T256k (4.04 s against 1.72 s,
-`docs/ETL-TRADE-STORE-FIXES.md`). On 2026-10-26 the Arrow C++ readers show:
+No. The tparquet Rust reader read TS256k full in 2.35× the time of T256k (4.04 s against 1.72 s,
+`docs/ETL-TRADE-STORE-FIXES.md`; the plan rounds it to 2.4×). On 2026-10-26 the Arrow C++ readers
+show:
 
 | full, 2026-10-26 | T256k wall s | TS256k wall s | TS/T |
 |---|---|---|---|
@@ -132,9 +140,10 @@ of D3a. The row counts match the CSVs' data lines (`make_reference.<day>.log`: 1
 ## Notes on the measurements
 
 - **Read amplification comes from `disk` (`/proc/diskstats`), not from `read_bytes`.** On ZFS,
-  `/proc/self/io` `read_bytes` does not count bytes read from disk. In this run it is about 2× `disk`
-  for ticker1 and tickers10, and 1.07–1.9× `disk` for cols3. The `read MB` column is reported but
-  does not enter any ratio. It reads 0 for `pa_dec` and `cpp_dec`, whose byte read is untimed.
+  `/proc/self/io` `read_bytes` does not measure the bytes read from disk. In this run it is about
+  2× `disk` for ticker1 and tickers10, and 1.07–1.9× `disk` for cols3. The `read MB` column is
+  reported but does not enter any ratio. It reads 0 for `pa_dec` and `cpp_dec`, whose byte read is
+  untimed.
 - `pa_mem`, `pa_dec` and `cpp_dec` read the whole file, so on cols3 their disk bytes equal the
   file's size (amp ≈ 2.4–2.8).
 - Known limitations of the harness, none of which affected this run:
@@ -143,7 +152,7 @@ of D3a. The row counts match the CSVs' data lines (`make_reference.<day>.log`: 1
   2. A missing readset file does not stop `run_bench.sh`. A `stat` failure inside `$((...))`
      abandons the copy loop under `set -e`. The run then fails later in `readbench.py` on an
      empty COPIES, after writing a 6 GiB filler for nothing.
-  3. A run can be stopped cleanly with `systemctl --user stop 'membound-run_bench.sh-*'`.
+- To stop a run cleanly: `systemctl --user stop 'membound-run_bench.sh-*'`.
 
 ## D9 diagnosis, both days
 
