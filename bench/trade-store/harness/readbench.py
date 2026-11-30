@@ -441,6 +441,7 @@ def dd_filler(path: Path, skip: int, count: int, disks: set[str]) -> int:
     subprocess.run(
         ["dd", f"if={path}", "iflag=direct", "bs=8M", f"skip={skip}", f"count={count}", "of=/dev/null", "status=none"],
         check=True,
+        preexec_fn=die_with_parent(),  # a dd left reading filler.bin fails the next remount as busy
     )
     return disk_bytes(disks) - b
 
@@ -496,8 +497,9 @@ def footer_needed(p0: Path, day: str, queries: list[str]) -> dict[str, int]:
 
     A hedge: stock pyarrow reads a PCODEC footer, but aborts on reading a PCODEC chunk's
     ColumnChunkMetaData.compression, which needed_bytes does not read today."""
+    # die_with_parent: a --needed child left with the copy open fails the next remount as busy
     out = subprocess.run([PY_FORK, "-u", str(Path(__file__).resolve()), "--needed", str(p0), day, *queries],
-                         capture_output=True, text=True, check=True)
+                         capture_output=True, text=True, check=True, preexec_fn=die_with_parent())
     return json.loads(out.stdout.strip().splitlines()[-1])
 
 

@@ -1,8 +1,9 @@
 #!/bin/bash
 # usage: [DAYS=d1,d2] [SUFFIX=-x] [REPS=rounds, default 5] [FMTS="Z256k T256k TS256k"] [QUERIES/READERS=a,b]
-#        run_bench.sh hdd|nvme RS...
+#        [BENCH_DS=dataset BENCH_MOUNT=dir] run_bench.sh hdd|nvme RS...
 # Cold reads under primarycache=metadata of the FMTS files DATA/readset/<day>.<fmt>.parquet; the caller wraps this
 # script in membound. The parent runs in PY_STOCK; readbench.py picks each child's interpreter (PY_STOCK, PY_FORK).
+# The copies go to BENCH_MOUNT, which must be on BENCH_DS (defaults: the storage's bench dataset and its mount).
 set -euo pipefail
 B=${B:-$(dirname "$(readlink -f "$0")")}
 ROOT=$(readlink -f "$B/../../..")
@@ -17,18 +18,37 @@ storage=$1
 shift
 case $storage in
 hdd)
-    DS=spinpool/DATA/ubuntu_abebi5/bench MOUNT=/bench/hdd POOL=spinpool DISKS=sda,sdb,sdc,sdd,sde,sdf,sdg
+    DS=${BENCH_DS:-spinpool/DATA/ubuntu_abebi5/bench} MOUNT=${BENCH_MOUNT:-/bench/hdd} POOL=spinpool
+    DISKS=sda,sdb,sdc,sdd,sde,sdf,sdg
     ;;
 nvme)
-    DS=rpool/bench MOUNT=/bench/nvme POOL=rpool DISKS=nvme0n1,nvme1n1
+    DS=${BENCH_DS:-rpool/bench} MOUNT=${BENCH_MOUNT:-/bench/nvme} POOL=rpool DISKS=nvme0n1,nvme1n1
     ;;
 *)
     echo "STORAGE must be hdd or nvme" >&2
     exit 2
     ;;
 esac
+# Refuse to run, before the dataset changes or a copy is written, unless MOUNT is on DS and no process uses DS. A stop
+# between a child's zfs unmount and zfs mount leaves DS unmounted: MOUNT is then a directory of the root pool, which
+# the copies would fill. A process with an open file or its cwd on DS fails every remount as busy.
+src=$(findmnt -no SOURCE --target "$MOUNT") || src=""
+if [[ $src != "$DS" ]]; then
+    echo "run_bench.sh: $MOUNT is on ${src:-no filesystem}, not $DS: mount it (sudo zfs mount $DS) and rerun" >&2
+    exit 1
+fi
+rc=0
+users=$(sudo -n fuser -m "$MOUNT" 2>&1) || rc=$?
+if ((rc == 0)); then
+    echo "run_bench.sh: these processes use $MOUNT ($DS), and would fail its remount as busy; stop them and rerun:" >&2
+    ps -o pid=,user=,args= -p "$(grep -o '[0-9]\+' <<<"${users#*:}" | paste -sd,)" >&2 || echo "$users" >&2
+    exit 1
+elif [[ -n $users ]]; then
+    echo "run_bench.sh: fuser -m $MOUNT failed (rc=$rc): $users" >&2
+    exit 1
+fi
 for prop in compression atime; do
-    v=$(sudo -n zfs get -H -o value $prop $DS)
+    v=$(sudo -n zfs get -H -o value $prop "$DS")
     [[ $v == off ]] || {
         echo "$DS $prop=$v, expected off" >&2
         exit 1
@@ -48,11 +68,11 @@ for day in "${days[@]}"; do
     if ((${K[$day]} > max_k)); then max_k=${K[$day]}; fi
     echo "=== $day: read set $s bytes, $((${K[$day]} * s)) bytes in ${K[$day]} copies"
 done
-sudo -n zfs set primarycache=metadata $DS
+sudo -n zfs set primarycache=metadata "$DS"
 dir=""
 cleanup() {
     [[ -n $dir ]] && rm -rf "$dir"
-    sudo -n zfs set recordsize=1M $DS
+    sudo -n zfs set recordsize=1M "$DS"
 }
 trap cleanup EXIT
 # A signal to this script stops readbench.py too, and its children die with it. Bash runs a trap only once its
@@ -71,7 +91,7 @@ trap 'stop 143' TERM
 trap 'stop 129' HUP
 trap 'stop 130' INT
 for rs in "$@"; do
-    sudo -n zfs set recordsize=$rs $DS
+    sudo -n zfs set recordsize=$rs "$DS"
     dir=$MOUNT/rs$rs
     rm -rf "$dir"
     mkdir -p "$dir"
@@ -98,5 +118,5 @@ for rs in "$@"; do
     rm -rf "$dir"
     dir=""
 done
-sudo -n zfs set recordsize=1M $DS
-echo "recordsize=$(sudo -n zfs get -H -o value recordsize $DS) primarycache=$(sudo -n zfs get -H -o value primarycache $DS)"
+sudo -n zfs set recordsize=1M "$DS"
+echo "recordsize=$(sudo -n zfs get -H -o value recordsize "$DS") primarycache=$(sudo -n zfs get -H -o value primarycache "$DS")"
