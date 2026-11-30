@@ -39,18 +39,7 @@ only if the forked pyarrow falls short of the targets.
 
 ## Work, in order
 
-Planned 2026-11-22 in two plans, executed in order:
-
-1. `docs/plans/2026-11-22-P1-arrow-fork-pyarrow.md`: the fork built with the components pyarrow
-   needs (jemalloc, as stock pyarrow), pyarrow's Cython taught PCODEC (part of `FORK.patch`),
-   a pyarrow 26.0.1+tparquet.1 wheel for CPython 3.14 built on rey (`make -C cpp pyarrow
-   PYTHON=...`), and the C++ query tool `bench/trade-store/cpp/tpq_query` (a thin CLI over
-   `arrow::dataset`).
-2. `docs/plans/2026-11-22-P2-trade-store-gate.md`: the ETL harness moved into
-   `bench/trade-store/`, gate files regenerated from the Massive CSVs through a snapshot of
-   ETL's transform, writer parity against the tparquet Rust writer, a three-way correctness
-   check (Massive → transform = stock pyarrow on Z256k = forked pyarrow = C++), the cold HDD
-   run at 4M with a diagnosis of every reader, and a PASS/FAIL report. It stops there.
+Done (P1 `docs/plans/2026-11-22-P1-arrow-fork-pyarrow.md`, P2 `docs/plans/2026-11-22-P2-trade-store-gate.md`): the gate **FAILS** on G3 alone (tickers10 1.061× Z256k, limit 1.00); see `bench/trade-store/GATE-RESULTS.md`.
 
 Settled with the user on 2026-11-22:
 
