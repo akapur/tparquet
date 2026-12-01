@@ -34,6 +34,10 @@ export VCPKG_FORCE_DOWNLOADED_BINARIES := 1
 VCPKG := -DCMAKE_TOOLCHAIN_FILE=$(VCPKG_ROOT)/scripts/buildsystems/vcpkg.cmake \
 	-DVCPKG_TARGET_TRIPLET=x64-linux-release -DVCPKG_MANIFEST_DIR=$(ROOT)/cpp \
 	-DVCPKG_INSTALLED_DIR=$(T)/vcpkg_installed
+# Ubuntu's GCC predefines _FORTIFY_SOURCE=3, which slows Arrow's string kernels about 3x;
+# the release builds turn it off as arrow/build.sh does (the reasons and figures are there)
+NOFORTIFY := '-DCMAKE_C_FLAGS=-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0' \
+	'-DCMAKE_CXX_FLAGS=-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0'
 COMMON := -G Ninja -DTPARQUET_READ_LIB=$(READ_LIB) -DTPARQUET_READ_INCLUDE_DIR=$(READ_INC) $(VCPKG)
 # ASan: Rust's allocator and the Arrow pools free at exit what they own; leaks of the test
 # process itself are still reported
@@ -66,7 +70,7 @@ pyarrow-test:
 # the C++ query tool of P2's benchmark; links the shared Arrow install, so no vcpkg
 tpq-query:
 	cmake -S $(ROOT)/bench/trade-store/cpp -B $(T)/build-tpq-query -G Ninja \
-	  -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=$(T)/arrow-python/install
+	  -DCMAKE_BUILD_TYPE=Release $(NOFORTIFY) -DCMAKE_PREFIX_PATH=$(T)/arrow-python/install
 	cmake --build $(T)/build-tpq-query -j $(JOBS)
 
 tpq-query-test: tpq-query
@@ -77,7 +81,7 @@ rust:
 	$(CARGO) build --release -j $(JOBS) -p tparquet-capi -p tparquet-cread
 
 build: arrow
-	cmake -S . -B $(T)/build-release $(COMMON) -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+	cmake -S . -B $(T)/build-release $(COMMON) -DCMAKE_BUILD_TYPE=RelWithDebInfo $(NOFORTIFY) \
 	  -DCMAKE_PREFIX_PATH=$(T)/arrow-release/install -DCMAKE_INSTALL_PREFIX=$(T)/install
 	cmake --build $(T)/build-release -j $(JOBS)
 

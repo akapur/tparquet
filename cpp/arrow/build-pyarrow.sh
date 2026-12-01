@@ -29,6 +29,9 @@ mkdir -p "$work" "$root/target/cpp/wheels"
 cp -r "$root/target/cpp/arrow-src/python" "$work/src"
 
 cd "$work/src"
+# pyarrow's own C++ and Cython modules, built with _FORTIFY_SOURCE off as build.sh builds Arrow
+CFLAGS="${CFLAGS:-} -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0" \
+CXXFLAGS="${CXXFLAGS:-} -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0" \
 ARROW_HOME="$arrow" CMAKE_PREFIX_PATH="$arrow" \
     PYARROW_BUNDLE_ARROW_CPP=ON \
     PYARROW_WITH_PARQUET=1 PYARROW_WITH_DATASET=1 PYARROW_WITH_ACERO=1 \

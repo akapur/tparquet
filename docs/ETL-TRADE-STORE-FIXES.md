@@ -43,6 +43,14 @@ Done (P1 `docs/plans/2026-11-22-P1-arrow-fork-pyarrow.md`, P2
 `docs/plans/2026-11-22-P2-trade-store-gate.md`): the gate **FAILS** on G3 alone (tickers10 1.061×
 Z256k, limit 1.00); see `bench/trade-store/GATE-RESULTS.md`.
 
+The G3 gap was our build, not the format (found 2026-12-01, warm, files in memory). Ubuntu's
+GCC predefines `_FORTIFY_SOURCE=3`; with it, the fork wheel read tickers10 from Z256k 7–10%
+slower than the stock wheel, and with it off as fast (0.32 s both). The same build reads T256k
+no slower than Z256k. Not the cause: the allocator, vcpkg (upstream's wheels use it too), the
+GCC version (14 is as slow as 15). `cpp/arrow/build.sh`, `build-pyarrow.sh` and `cpp/Makefile`
+now turn it off; the wheel also builds mimalloc in and uses it by default, as stock does
+(jemalloc via `ARROW_DEFAULT_MEMORY_POOL=jemalloc`).
+
 Settled with the user on 2026-11-22:
 
 - The benchmarked branches are already on `main` (`dd3e2d3`, `b1367d1`).
@@ -72,6 +80,26 @@ Settled with the user on 2026-11-22:
   run under `membound` (12G per mutant, 48G per run, `--timeout 400`, `-j 2`).
 - Stock pyarrow **aborts the process** on a PCODEC file (`Unsupported compression codec value:
   20547`); ETL checks `pa.Codec.is_available("pcodec")` at startup.
+
+## Next: the store's per-ticker reader (not started)
+
+Measured 2026-12-01, stock pyarrow on 2026-10-26 Z256k, file in memory (warm), one ticker per
+`pq.read_table(..., filters=[("ticker", "==", t)])`, ten tickers in turn (tickers10):
+
+- **Dense ticker strings cost most of a ticker read.** One thread, the whole `ticker` column:
+  2.0 s dense, 0.1 s kept as a dictionary (`read_dictionary=["ticker"]`); every row of a
+  one-ticker result carries the same ticker.
+- **`read_dictionary=["ticker"]` with the filter is 20× slower** (6.0 s against 0.30 s for
+  tickers10): the row groups' min/max statistics apparently no longer prune once the column is
+  dictionary-typed, so every row group is read. Not yet confirmed in Arrow's source.
+- **64 threads is past the best for one ticker.** tickers10 takes 0.25 s at 4 threads, 0.31 s at
+  64; a full read is fastest at 32 (0.45 s, jemalloc). One ticker spans a few row groups, so
+  most of the pool idles. The allocator makes no difference to ticker reads; for full reads
+  mimalloc is faster below about 8 threads, jemalloc above (64: 0.50 s against 0.65 s).
+
+To try: prune row groups by the ticker's min/max in the reader itself, read the survivors with
+`read_dictionary=["ticker"]` (or without the ticker column), and read several tickers at once
+with a few threads each instead of one ticker with 64. Measure cold on spinpool, as the gate.
 
 ## Deferred: tparquet Rust reader fixes (only if the forked pyarrow misses the targets)
 
