@@ -13,7 +13,7 @@ medians, and both operands are shown.
 
 | | |
 |---|---|
-| Date of the cold run | 2026-11-30, 13:45 to 14:58 (`cold-hdd-4M.log`) |
+| Date of the cold run | 2026-11-30, 13:45 (`cold-hdd-4M.log`) to 14:58 (the log file's modification time) |
 | Commit | `f39d133287f2e5a8462a2842614118c57da95c69` (branch `arrow-fork-pyarrow`) |
 | Wheel | `pyarrow-26.0.1+tparquet.1-cp314-cp314-linux_x86_64.whl` (fork venv `target/cpp/venv-fork-cp314`); Z256k read by stock pyarrow 26.0.1 (`target/bench/venv-stock-cp314`) |
 | C++ reader | `target/cpp/build-tpq-query/tpq_query` (Arrow C++ 26.0.1 + PCODEC) |
@@ -101,7 +101,7 @@ show:
 | cpp_dec (decode only) | 0.684 | 0.885 | 1.294 |
 
 Some slowdown remains in decoding: decode-only is 23–29% slower on TS256k, with about the same CPU
-(`pa_dec` 18.724 s against 19.610 s). Under cold I/O, the end-to-end slowdown shrinks to 7–10%.
+(`pa_dec` 18.724 s against 19.610 s). Under cold I/O, the end-to-end slowdown shrinks to 6–10%.
 On 2018-06-13, G4 is 0.967.
 
 ## Task 3: gate file sizes and writer parity
@@ -134,7 +134,7 @@ of D3a. The row counts match the CSVs' data lines (`make_reference.<day>.log`: 1
 
 - **Read amplification comes from `disk` (`/proc/diskstats`), not from `read_bytes`.** On ZFS,
   `/proc/self/io` `read_bytes` does not measure the bytes read from disk. In this run it is about
-  2× `disk` for ticker1 and tickers10, and 1.07–1.9× `disk` for cols3. The `read MB` column is
+  2× `disk` for ticker1 and tickers10, and 1.08–1.9× `disk` for cols3. The `read MB` column is
   reported but does not enter any ratio. It reads 0 for `pa_dec` and `cpp_dec`, whose byte read is
   untimed.
 - `pa_mem`, `pa_dec` and `cpp_dec` read the whole file, so on cols3 their disk bytes equal the
