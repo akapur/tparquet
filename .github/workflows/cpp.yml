@@ -16,6 +16,8 @@ on:
       - "Cargo.lock"
       - "testdata/**"
       - "scripts/check-cpp-fork.sh"
+      - "scripts/ci-pyarrow-wheel.sh"
+      - "bench/trade-store/cpp/**"
       - ".github/workflows/cpp.yml"
   pull_request:
     paths:
@@ -29,6 +31,8 @@ on:
       - "Cargo.lock"
       - "testdata/**"
       - "scripts/check-cpp-fork.sh"
+      - "scripts/ci-pyarrow-wheel.sh"
+      - "bench/trade-store/cpp/**"
       - ".github/workflows/cpp.yml"
   schedule:
     - cron: "41 3 * * 1" # weekly mutation testing
@@ -106,6 +110,44 @@ jobs:
           target/cpp/build-release/tparquet-cpp-vectors write "$RUNNER_TEMP/cpp" testdata
           target/cpp/build-release/tparquet-cpp-vectors check "$RUNNER_TEMP/cpp"
           cargo run -q -p tparquet --bin gen-testdata -- --check "$RUNNER_TEMP/cpp"
+
+  # the pyarrow wheel on the fork: Arrow's python variant (vcpkg dependencies), the wheel, its
+  # tests and tpq_query's. The first run builds vcpkg's ports and Arrow from source.
+  pyarrow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y cmake ninja-build ccache flex bison
+          thrift-compiler pkg-config curl zip unzip tar autoconf automake libtool
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1 (master)
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv python install 3.14
+      # Arrow's source and build tree, the installed vcpkg manifest, vcpkg's binary cache
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            target/cpp/dl
+            target/cpp/arrow-src
+            target/cpp/arrow-python
+            target/cpp/vcpkg_installed
+            target/ccache
+            ~/.cache/vcpkg/archives
+          key: cpp-arrow-python-${{ runner.os }}-${{ hashFiles('cpp/arrow/**', 'cpp/vcpkg.json') }}
+          restore-keys: cpp-arrow-python-${{ runner.os }}-
+      # VCPKG_ROOT unset: the script clones vcpkg (the runner's copy may lack the baseline)
+      - name: the wheel and its tests
+        run: env -u VCPKG_ROOT scripts/ci-pyarrow-wheel.sh
+        env:
+          JOBS: "4"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pyarrow-fork-wheel
+          path: target/cpp/wheels/*.whl
 
   asan:
     runs-on: ubuntu-latest

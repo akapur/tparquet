@@ -144,6 +144,7 @@ from vcpkg's binary cache).
 | `make -C cpp mutants` | the mutation check of the fork's changed functions |
 | `make -C cpp install` / `downstream` | the CMake package into `target/cpp/install`; a downstream project built against it |
 | `make -C cpp check-fork` | `scripts/check-cpp-fork.sh` |
+| `scripts/ci-pyarrow-wheel.sh` | the pyarrow wheel on the fork, from the fork check to its tests and `tpq_query`'s: what CI's `pyarrow` job runs (it clones vcpkg when `VCPKG_ROOT` is unset) |
 
 `JOBS` (default 3) sets the build parallelism.
 
