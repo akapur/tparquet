@@ -43,11 +43,13 @@ Done (P1 `docs/plans/2026-11-22-P1-arrow-fork-pyarrow.md`, P2
 `docs/plans/2026-11-22-P2-trade-store-gate.md`): the gate **FAILS** on G3 alone (tickers10 1.061×
 Z256k, limit 1.00); see `bench/trade-store/GATE-RESULTS.md`.
 
-The G3 gap was our build, not the format (found 2026-12-01, warm, files in memory). Ubuntu's
+Warm measurements (2026-12-01, files in memory, 64 threads) point at our build as the cause of
+the G3 gap; the cold gate has not been re-run on the fixed build, so G3 stands at FAIL. Ubuntu's
 GCC predefines `_FORTIFY_SOURCE=3`; with it, the fork wheel read tickers10 from Z256k 7–10%
-slower than the stock wheel, and with it off as fast (0.32 s both). The same build reads T256k
-no slower than Z256k. Not the cause: the allocator, vcpkg (upstream's wheels use it too), the
-GCC version (14 is as slow as 15). `cpp/arrow/build.sh`, `build-pyarrow.sh` and `cpp/Makefile`
+slower than the stock wheel (0.35 s against 0.32 s), with it off within noise of it. On the
+fixed build T256k and Z256k are within the warm runs' noise (about ±5%), either way round.
+Not the cause: the allocator, vcpkg (upstream's wheels use it too), the GCC version (14 is as
+slow as 15). `cpp/arrow/build.sh`, `build-pyarrow.sh` and `cpp/Makefile`
 now turn it off; the wheel also builds mimalloc in and uses it by default, as stock does
 (jemalloc via `ARROW_DEFAULT_MEMORY_POOL=jemalloc`).
 
@@ -86,12 +88,14 @@ Settled with the user on 2026-11-22:
 Measured 2026-12-01, stock pyarrow on 2026-10-26 Z256k, file in memory (warm), one ticker per
 `pq.read_table(..., filters=[("ticker", "==", t)])`, ten tickers in turn (tickers10):
 
-- **Dense ticker strings cost most of a ticker read.** One thread, the whole `ticker` column:
-  2.0 s dense, 0.1 s kept as a dictionary (`read_dictionary=["ticker"]`); every row of a
-  one-ticker result carries the same ticker.
+- **Decoding tickers as dense strings is 20× the cost of keeping the dictionary.** One thread,
+  the whole `ticker` column: 2.0 s dense, 0.1 s with `read_dictionary=["ticker"]`; every row of
+  a one-ticker result carries the same ticker. How much of a ticker read this is was not
+  measured.
 - **`read_dictionary=["ticker"]` with the filter is 20× slower** (6.0 s against 0.30 s for
-  tickers10): the row groups' min/max statistics apparently no longer prune once the column is
-  dictionary-typed, so every row group is read. Not yet confirmed in Arrow's source.
+  tickers10 at 64 threads, system allocator): the row groups' min/max statistics apparently no
+  longer prune once the column is dictionary-typed, so every row group is read. Not yet
+  confirmed in Arrow's source.
 - **64 threads is past the best for one ticker.** tickers10 takes 0.25 s at 4 threads, 0.31 s at
   64; a full read is fastest at 32 (0.45 s, jemalloc). One ticker spans a few row groups, so
   most of the pool idles. The allocator makes no difference to ticker reads; for full reads

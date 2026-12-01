@@ -19,16 +19,18 @@ The sha512 is the one Apache publishes next to the tarball
 - `cpp/vcpkg.json` is the vcpkg manifest of every C/C++ dependency of the `cpp/` builds
   (vcpkg manifest mode, triplet `x64-linux-release`, static, installed into
   `target/cpp/vcpkg_installed`), pinned to the versions of Arrow's `cpp/thirdparty/versions.txt`
-  where vcpkg has them; re2, rapidjson and utf8proc come from the baseline. jemalloc (the `python`
-  variant only) is fetched by Arrow's own bundled-dependency mechanism; everything else comes
-  from vcpkg.
+  where vcpkg has them; re2, rapidjson and utf8proc come from the baseline. jemalloc and
+  mimalloc (the `python` variant only) are fetched by Arrow's own bundled-dependency mechanism;
+  everything else comes from vcpkg.
 - `build.sh release|asan|python` configures, builds and installs a minimal Arrow (Arrow core, IPC,
   Parquet; ZSTD, Snappy, LZ4, Brotli, zlib; shared libraries) with `-DARROW_WITH_PCODEC=ON`
   into `target/cpp/arrow-<variant>/install`. `asan` is clang with ASan, UBSan and
   SanitizerCoverage. `python` is `release` plus compute, CSV, JSON, dataset, Acero, filesystem,
-  jemalloc (fetched by Arrow's bundled-dependency mechanism), RE2 and utf8proc, for the pyarrow
+  mimalloc (the default pool, as in stock wheels) and jemalloc, RE2 and utf8proc, for the pyarrow
   build, with `-DARROW_RPATH_ORIGIN=ON`: each library gets a `$ORIGIN` RUNPATH, so inside the
   wheel `libarrow_dataset.so` finds `libparquet.so` and `libarrow_acero.so` next to it.
+  `release` and `python` build with `_FORTIFY_SOURCE` off: Ubuntu's GCC predefines it at level
+  3, which made Arrow's string kernels about 3× slower than the stock wheel's (see `build.sh`).
 - `build-pyarrow.sh PYTHON` builds a pyarrow wheel (version `26.0.1+tparquet.N`) from the fork's
   `python/` against `target/cpp/arrow-python/install`, with the Arrow libraries bundled into the
   wheel, into `target/cpp/wheels/`. It builds in a fresh copy, `target/cpp/pyarrow-build/<tag>/src`,
