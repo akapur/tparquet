@@ -41,17 +41,26 @@ only if the forked pyarrow falls short of the targets.
 
 Done (P1 `docs/plans/2026-11-22-P1-arrow-fork-pyarrow.md`, P2
 `docs/plans/2026-11-22-P2-trade-store-gate.md`): the gate **FAILS** on G3 alone (tickers10 1.061×
-Z256k, limit 1.00); see `bench/trade-store/GATE-RESULTS.md`.
+Z256k, limit 1.00); see `bench/trade-store/GATE-RESULTS.md`. The re-run on the fixed build
+(2026-12-01) passes G3 (0.990); of the gating day's gates it fails only G5 tickers10 (0.113):
+`tpq_query` is 3–14% slower than pyarrow on cold tickers10 reads, as fast warm, cause not found.
+On 2018-06-13, which does not gate, G4 fails (1.103).
 
-Warm measurements (2026-12-01, files in memory, 64 threads) point at our build as the cause of
-the G3 gap; the cold gate has not been re-run on the fixed build, so G3 stands at FAIL. Ubuntu's
-GCC predefines `_FORTIFY_SOURCE=3`; with it, the fork wheel read tickers10 from Z256k 7–10%
-slower than the stock wheel (0.35 s against 0.32 s), with it off within noise of it. On the
-fixed build T256k and Z256k are within the warm runs' noise (about ±5%), either way round.
-Not the cause: the allocator, vcpkg (upstream's wheels use it too), the GCC version (14 is as
-slow as 15). `cpp/arrow/build.sh`, `build-pyarrow.sh` and `cpp/Makefile`
-now turn it off; the wheel also builds mimalloc in and uses it by default, as stock does
-(jemalloc via `ARROW_DEFAULT_MEMORY_POOL=jemalloc`).
+**Decided 2026-12-01: the trade store uses tparquet's PCODEC compression (T256k).** On HDD it reads
+no slower than Z256k beyond noise at 1, 4, 8 and 64 threads (one copy per format, so the size of its
+lead depends on placement), decodes at the same CPU cost, and is 15–25% smaller (`GATE-RESULTS.md`,
+"Second run"). This repo's work was to choose the format; the Massive ETL work settles the data
+format itself.
+
+Warm measurements (2026-12-01, files in memory, 64 threads) point at our build as the cause of the
+G3 gap; the cold re-run agrees (the fork's tickers10 0.919× its first-run time, stock 0.986×; G3
+0.990). Ubuntu's GCC predefines `_FORTIFY_SOURCE=3`; with it, the fork wheel read tickers10 from
+Z256k 7–10% slower than the stock wheel (0.35 s against 0.32 s), with it off within noise of it. On
+the fixed build T256k and Z256k are within the warm runs' noise (about ±5%), either way round. Not
+the cause: the allocator, vcpkg (upstream's wheels use it too), the GCC version (14 is as slow as
+15). `cpp/arrow/build.sh`, `build-pyarrow.sh` and `cpp/Makefile` now turn it off; the wheel also
+builds mimalloc in and uses it by default, as stock does (jemalloc via
+`ARROW_DEFAULT_MEMORY_POOL=jemalloc`).
 
 Settled with the user on 2026-11-22:
 

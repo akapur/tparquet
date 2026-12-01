@@ -3,6 +3,10 @@
 **Verdict: FAIL.** G3 fails on 2026-10-26: forked pyarrow reads ten tickers from T256k in 1.061×
 the time stock pyarrow takes on Z256k, and the limit is 1.00. G1, G2, G4, G5, G6 and G7 pass.
 
+A second run on the fixed build (2026-12-01, `586c4fb`) passes G3 at 0.990 and fails G5 tickers10
+at 0.113: `tpq_query` is 3–14% slower than pyarrow on cold tickers10 reads and as fast warm.
+The format decision follows the run. See "Second run" at the end.
+
 The plan is `docs/plans/2026-11-22-P2-trade-store-gate.md` (decisions D1–D9). This report states
 the figures and nothing more: it recommends no fix. Every number in it comes from the output of
 `gate.py hdd-4M` (also written to `~/tmp/tparq-bench/gate/gate-hdd-4M.md`) or from a named log line
@@ -342,3 +346,126 @@ M(reader).
 | 2018-06-13 | TS256k | tickers10 | cpp | 5 | 0.480 | 0.554 | 142.6 | 285.2 | 24.2 | 5.895 | | |
 | 2018-06-13 | TS256k | tickers10 | cpp_nopb | 5 | 0.798 | 0.598 | 650.1 | 1300.2 | 24.2 | 26.874 | | |
 | 2018-06-13 | TS256k | tickers10 | cpp_coal | 5 | 0.487 | 0.549 | 146.8 | 293.6 | 24.2 | 6.068 | | |
+
+## Second run: 2026-12-01, build `586c4fb` (fortify off, mimalloc)
+
+The first run above stays as it was. This run repeats it on the build that turns Ubuntu GCC's
+`_FORTIFY_SOURCE=3` off and builds mimalloc into the wheel as its default allocator (`586c4fb`,
+`docs/ETL-TRADE-STORE-FIXES.md`). Every gate figure comes from `gate.py hdd-4M-586c4fb` (also
+written to `~/tmp/tparq-bench/gate/gate-hdd-4M-586c4fb.md`). The follow-up measurements' scripts,
+logs and JSON lines are in the repo's `tmp/gate-followup-2026-12-01/` (gitignored); their medians
+are computed from those files.
+
+**Verdict: FAIL**, on G5 tickers10 alone among the 2026-10-26 gates (0.113, limit 0.10). G3
+passes (0.990). On cold tickers10 reads `tpq_query` is 3–14% slower than pyarrow; warm it is as
+fast (below). On 2018-06-13, which does not gate, G4 now fails (1.103; first run 0.967).
+
+### Setup (what differs from the first run)
+
+| | |
+|---|---|
+| Date of the cold run | 2026-12-01, 13:11:48 (`cold-hdd-4M-586c4fb.log`, line 3) to 14:23:53 (the log file's modification time) |
+| Commit | `3dc3c6f` (branch `arrow-fork-pyarrow`); the wheel and `tpq_query` built from `586c4fb`'s build scripts, `tpq_query` linking the python variant's Arrow libraries |
+| Rounds | REPS=5; 930 rows, label `hdd-4M-586c4fb` |
+| Copies | 6 of 2026-10-26, 18 of 2018-06-13 (`cold-hdd-4M-586c4fb.log`, line 3) |
+| Threads | every row: `cpu_threads` 64, `io_threads` 8 |
+| Coldness | smallest gap 6.14 GiB (6,597,701,632 bytes), above GAP_MIN of 6 GiB; `filler_bytes` 0 on every row; `disk`/`needed` ≥ 1.0013 on every timed row except the decode-only readers, whose byte read is untimed |
+| Errors | 0 errors, 0 timeouts. One `settle_timeout` row: 2026-10-26 TS256k ticker1 `pa_coal` round 1 (wall 0.088 s); `pa_coal` enters no gate. `check_results.py hdd-4M-586c4fb` printed `FAIL 1 problems in 930 rows` for that row alone |
+| Log end | the wrapper wrote the exit status to its own task output, not to the log, so the log has no `DONE rc=0` line; the log ends with the restore line `recordsize=1M primarycache=metadata`, and all 930 rows are present |
+
+### Gate
+
+| gate | 2026-10-26 first run | 2026-10-26 second run | limit | 2018-06-13 second run |
+|---|---|---|---|---|
+| G1 full | 0.956 | 0.835 PASS | 1.10 | 0.747 PASS |
+| G2 cols3 | 0.688 | 0.982 PASS | 1.10 | 0.865 PASS |
+| G3 tickers10 | 1.061 | 0.990 PASS | 1.00 | 0.912 PASS |
+| G4 TS256k/T256k full | 1.065 | 1.004 PASS | 1.10 | 1.103 FAIL |
+| G5 full | 0.051 | 0.024 PASS | 0.10 | 0.063 PASS |
+| G5 cols3 | 0.086 | 0.044 PASS | 0.10 | 0.019 PASS |
+| G5 ticker1 | 0.052 | 0.087 PASS | 0.10 | 0.036 PASS |
+| G5 tickers10 | 0.053 | 0.113 **FAIL** | 0.10 | 0.048 PASS |
+
+`gate.py` printed `GATE 2026-10-26 G1-G5 FAIL` and `GATE 2018-06-13 (reported, not gating) G1-G5
+FAIL`. G6 and G7 (Tasks 3 and 4) were not re-run.
+
+What moved, from `gate.py`'s D9 medians (2026-10-26, reader `pa`):
+
+- G3: T256k tickers10 0.620 → 0.570 s (0.919×); Z256k, read by the unchanged stock wheel, 0.584
+  → 0.576 s (0.986×). The fortify fix accounts for the change, as the warm runs predicted.
+- G2: T256k cols3 1.738 → 2.389 s, with disk bytes 1673.5 → 2558.5 MB and CPU 4.225 → 3.137 s;
+  Z256k cols3 2.526 → 2.433 s. More bytes read from disk for less CPU is ZFS prefetch and copy
+  placement, not the build.
+
+### G5 tickers10: is `tpq_query` slower than pyarrow?
+
+On cold reads, by 3–14%; warm, no. The 2026-10-26 T256k tickers10 medians were pa 0.570 s and
+cpp 0.643 s. The harness runs
+`tpq_query` once per ticker (10 processes) and pyarrow once for all ten, and in each round the two
+readers read different copies. The follow-up separated those:
+
+| measurement (2026-10-26 T256k tickers10) | pa | cpp | source |
+|---|---|---|---|
+| warm, file cached, 64 threads | 0.389 s (one process) | 0.305 s (process per ticker) | `g5-warm.log` |
+| cold, one copy, readbench children, 10 rounds | median 0.592 s | median 0.675 s | `g5cold.jsonl` |
+| cold, one copy, remount + 6.4 GB filler + 3 s, 8 rounds | median 0.686 s | 0.707 s (64 threads), 0.713 s (8 threads) | `g5var.jsonl` |
+
+- With the file cached, `tpq_query` is as fast as pyarrow or faster.
+- The two cold tests on one copy put `tpq_query` 14% and 3% behind pyarrow, slower in 8 of 10
+  paired rounds (`g5cold.jsonl`; the two it won were pyarrow outliers, 1.370 and 0.998 s) and 6
+  of 8 (`g5var.jsonl`, 64 and 8 threads alike). The gap is real but small and varies; pyarrow
+  itself moved from 0.592 s to 0.686 s between the tests. Its cause was not found.
+- Cold, `tpq_query` uses more CPU: median 1.28 s against 0.97 s (`g5cold.jsonl`). Warm the two
+  overlap (`g5cpu-warm.log`: cpp 1.24–1.34 s at 64 threads and 0.68 s at 8, pa 1.00–1.78 s).
+  Each of the 10 processes starts its thread pools inside the timed region; 8 threads read as
+  fast as 64.
+- Pyarrow run as one process per ticker, as the harness runs `tpq_query`, took a median 1.097 s
+  (`g5var.jsonl`): a fresh Python process pays about 40 ms on its first read. The per-process
+  layout is cheaper for `tpq_query` than for pyarrow, not dearer.
+- 5 of the 10 reads of each reader in `g5cold.jsonl` had `settle_timeout`; the reader order was
+  shuffled each round, so both readers carry it equally.
+
+### Cold reads by thread count (HDD)
+
+`thr.sh`: one copy each of 2026-10-26 Z256k (stock pyarrow) and T256k (fork), written in that
+order at recordsize 4M; per read a fresh process, `pa.set_cpu_count(n)` (`use_threads=False` at
+n = 1), a 6.4 GB filler read, then a remount and 3 s quiet; 5 rounds of the 24 cells in shuffled
+order; every read used mimalloc. Medians of `thr-2026-10-26.jsonl`:
+
+| query | threads | Z256k wall | T256k wall | T/Z | CPU s Z / T |
+|---|---|---|---|---|---|
+| full | 1 | 8.456 | 8.470 | 1.002 | 8.70 / 8.66 |
+| full | 4 | 3.169 | 2.511 | 0.792 | 9.87 / 9.41 |
+| full | 8 | 2.052 | 1.424 | 0.694 | 10.74 / 9.95 |
+| full | 64 | 2.021 | 1.277 | 0.632 | 34.63 / 35.04 |
+| cols3 | 1 | 4.320 | 2.815 | 0.652 | 2.57 / 2.48 |
+| cols3 | 4 | 4.218 | 2.135 | 0.506 | 2.77 / 2.75 |
+| cols3 | 8 | 3.967 | 2.189 | 0.552 | 3.01 / 3.01 |
+| cols3 | 64 | 4.086 | 2.166 | 0.530 | 3.24 / 3.05 |
+| tickers10 | 1 | 0.888 | 0.853 | 0.960 | 0.55 / 0.54 |
+| tickers10 | 4 | 0.689 | 0.634 | 0.921 | 0.61 / 0.60 |
+| tickers10 | 8 | 0.653 | 0.628 | 0.961 | 0.63 / 0.64 |
+| tickers10 | 64 | 0.661 | 0.631 | 0.954 | 0.92 / 0.97 |
+
+- Decoding T256k costs the same CPU as Z256k at every thread count. At 1 thread the full read
+  is bound by decode and the two take the same time.
+- T256k is not slower in any cell beyond noise; the one cell above 1.000 is full at 1 thread
+  (1.002). Its advantage grows where the disk, not decode, bounds the read.
+- One copy per format means the T/Z gap includes where each copy lies on the platters; cols3,
+  the most seek-bound, is most exposed (Z256k cols3 here 4.0–4.3 s against the gate's 2.4 s).
+  The gate's six rotated copies give cols3 0.69–0.98×. The comparisons across thread counts
+  within a format do not depend on placement.
+- Thread counts past the best: tickers10 gains nothing past 4, cols3 nothing past 4 on T256k
+  (2.815 s at 1, 2.135 s at 4), full little past 8 (T256k 1.424 s at 8, 1.277 s at 64).
+
+### Sizes
+
+T256k is 1,373,441,547 bytes against Z256k's 1,608,470,333 on 2026-10-26 (0.854×), and
+359,758,628 against 479,083,503 on 2018-06-13 (0.751×) (`~/tmp/tparq-bench/gate/readset/`).
+
+### Decision (2026-12-01)
+
+The trade store uses tparquet's PCODEC compression (T256k). On HDD, with the fixed build, it reads
+no slower than Z256k beyond noise at 1, 4, 8 and 64 threads (one copy per format, so the size of its
+lead depends on placement), decodes at the same CPU cost, and is 15–25% smaller. This repo's part
+ends with the choice of format; the data format itself is settled in the Massive ETL work.
