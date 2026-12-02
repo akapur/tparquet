@@ -1,5 +1,9 @@
 # tparquet fixes needed for the ETL trade store
 
+> A record from 2026-11-22 to 2026-12-01. The Python package, the Polars plugin, `rust/cread`
+> and the Rust Parquet reader it describes were removed afterwards; only the Arrow C++ fork
+> path remains. They are in git history up to commit `4fa0254`.
+
 Written 2026-11-22 from the ETL trade-store format bench (`~/Development/ETL`, plan
 `docs/plans/2026-11-16-trade-store-format-tuning-bench-plan.md` in the
 `.claude/worktrees/trade-store-format-bench` worktree). The ETL side is paused: its decision
@@ -41,7 +45,7 @@ only if the forked pyarrow falls short of the targets.
 
 Done (P1 `docs/plans/2026-11-22-P1-arrow-fork-pyarrow.md`, P2
 `docs/plans/2026-11-22-P2-trade-store-gate.md`): the gate **FAILS** on G3 alone (tickers10 1.061×
-Z256k, limit 1.00); see `bench/trade-store/GATE-RESULTS.md`. The re-run on the fixed build
+Z256k, limit 1.00); see `docs/GATE-RESULTS.md`. The re-run on the fixed build
 (2026-12-01) passes G3 (0.990); of the gating day's gates it fails only G5 tickers10 (0.113):
 `tpq_query` is 3–14% slower than pyarrow on cold tickers10 reads, as fast warm, cause not found.
 On 2018-06-13, which does not gate, G4 fails (1.103).

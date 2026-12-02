@@ -5,15 +5,10 @@
 #include <cstdlib>
 #include <random>
 
-#include <arrow/c/bridge.h>
 #include <parquet/exception.h>
 
 #include "common.h"
 #include "table_gen.h"
-
-#ifdef TPARQUET_HAVE_READ
-#include "tparquet_read.h"
-#endif
 
 namespace tparquet::test {
 namespace {
@@ -49,16 +44,6 @@ TEST(Properties, RandomTablesRoundTrip) {
     const std::string want = Jsonl(*table);
     EXPECT_EQ(FirstDiff(Jsonl(*back), want), "");
     EXPECT_EQ(Metadata(file)->num_rows(), rows);
-#ifdef TPARQUET_HAVE_READ
-    TempDir dir;
-    const auto path = dir.path / "t.parquet";
-    WriteFile(path, file->ToString());
-    struct ArrowArrayStream stream;
-    ASSERT_EQ(tpr_open(path.c_str(), nullptr, 0, 1 + static_cast<int64_t>(rng() % 100), &stream), TPR_OK);
-    ASSERT_OK_AND_ASSIGN(auto reader, arrow::ImportRecordBatchReader(&stream));
-    ASSERT_OK_AND_ASSIGN(auto from_rust, reader->ToTable());
-    EXPECT_EQ(FirstDiff(Jsonl(*from_rust), want), "") << "the Rust reader";
-#endif
   }
 }
 

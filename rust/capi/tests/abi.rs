@@ -1,4 +1,4 @@
-//! The C ABI, called the way C and Go call it.
+//! The C ABI, called the way C calls it.
 
 use std::ptr;
 use tparquet_capi::*;
@@ -149,7 +149,7 @@ fn the_bound_saturates() {
 
 #[test]
 fn lengths_above_isize_max_are_refused() {
-    // no object can be that large; a negative Go or C length cast to size_t looks like this
+    // no object can be that large; a negative C length cast to size_t looks like this
     let src = [1u8, 0, 5];
     let mut dst = [0u8; 8];
     let mut written = 0usize;

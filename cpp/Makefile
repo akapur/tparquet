@@ -1,15 +1,13 @@
-# C and C++: the patched Arrow C++ (cpp/arrow), the tparquet C++ library, its tests, the
+# C++: the patched Arrow C++ (cpp/arrow), the tparquet C++ library, its tests, the
 # libFuzzer targets and the mutation check. Everything builds under target/cpp; the Arrow
 # builds are incremental (and ccache'd when ccache is installed), so re-runs are fast.
 #
-#   make -C cpp build        Arrow (release) + libtparquet_read + the library, CLI and tests
-#   make -C cpp test         the tests (gtest), the C smoke test of rust/cread
+#   make -C cpp build        Arrow (release) + the library, CLI and tests
+#   make -C cpp test         the tests (gtest)
 #   make -C cpp arrow-python  the Arrow build pyarrow needs (build.sh python)
 #   make -C cpp pyarrow      the pyarrow wheel on the fork (build-pyarrow.sh), PYTHON=interpreter
 #   make -C cpp pyarrow-venv target/cpp/venv-fork-<tag>: the wheel, pytest, numpy, polars
 #   make -C cpp pyarrow-test the tests of the fork's pyarrow (arrow/python-tests) in that venv
-#   make -C cpp tpq-query    bench/trade-store/cpp/tpq_query on the python variant's install
-#   make -C cpp tpq-query-test  its tests (test_tpq_query.py) in the fork venv
 #   make -C cpp asan         Arrow and the tests with clang, ASan and UBSan; runs the tests
 #   make -C cpp fuzz-smoke   both libFuzzer targets for FUZZ_TIME seconds each (default 60)
 #   make -C cpp mutants      the mutation check of the fork's changed functions (cpp/mutation)
@@ -20,8 +18,6 @@ T := $(ROOT)/target/cpp
 JOBS ?= 3
 FUZZ_TIME ?= 60
 CARGO ?= cargo
-READ_LIB := $(ROOT)/target/release/libtparquet_read.so
-READ_INC := $(ROOT)/rust/cread/include
 # the pyarrow wheel: the interpreter it is built for, its tag (cp314) and the wheel's version,
 # whose single definition is in build-pyarrow.sh
 PYTHON ?= $(shell uv python find 3.14)
@@ -38,13 +34,13 @@ VCPKG := -DCMAKE_TOOLCHAIN_FILE=$(VCPKG_ROOT)/scripts/buildsystems/vcpkg.cmake \
 # the release builds turn it off as arrow/build.sh does (the reasons and figures are there)
 NOFORTIFY := '-DCMAKE_C_FLAGS=-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0' \
 	'-DCMAKE_CXX_FLAGS=-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0'
-COMMON := -G Ninja -DTPARQUET_READ_LIB=$(READ_LIB) -DTPARQUET_READ_INCLUDE_DIR=$(READ_INC) $(VCPKG)
+COMMON := -G Ninja $(VCPKG)
 # ASan: Rust's allocator and the Arrow pools free at exit what they own; leaks of the test
 # process itself are still reported
 ASAN_ENV := ASAN_OPTIONS=detect_leaks=1:abort_on_error=1:strict_string_checks=1 \
 	UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
 
-.PHONY: arrow arrow-asan arrow-python pyarrow pyarrow-venv pyarrow-test tpq-query tpq-query-test rust build test asan fuzz-build fuzz-smoke mutants install downstream \
+.PHONY: arrow arrow-asan arrow-python pyarrow pyarrow-venv pyarrow-test rust build test asan fuzz-build fuzz-smoke mutants install downstream \
 	check-fork clean
 
 arrow: rust
@@ -67,18 +63,8 @@ pyarrow-venv:
 pyarrow-test:
 	$(VENV)/bin/python -m pytest $(ROOT)/cpp/arrow/python-tests
 
-# the C++ query tool of P2's benchmark; links the shared Arrow install, so no vcpkg
-tpq-query:
-	cmake -S $(ROOT)/bench/trade-store/cpp -B $(T)/build-tpq-query -G Ninja \
-	  -DCMAKE_BUILD_TYPE=Release $(NOFORTIFY) -DCMAKE_PREFIX_PATH=$(T)/arrow-python/install
-	cmake --build $(T)/build-tpq-query -j $(JOBS)
-
-tpq-query-test: tpq-query
-	TPQ_QUERY=$(T)/build-tpq-query/tpq_query $(VENV)/bin/python -m pytest \
-	  $(ROOT)/bench/trade-store/cpp/test_tpq_query.py
-
 rust:
-	$(CARGO) build --release -j $(JOBS) -p tparquet-capi -p tparquet-cread
+	$(CARGO) build --release -j $(JOBS) -p tparquet-capi
 
 build: arrow
 	cmake -S . -B $(T)/build-release $(COMMON) -DCMAKE_BUILD_TYPE=RelWithDebInfo $(NOFORTIFY) \
@@ -87,7 +73,6 @@ build: arrow
 
 test: build
 	$(T)/build-release/tparquet-tests
-	$(MAKE) -C ../rust/cread c-test
 
 asan: arrow-asan
 	cmake -S . -B $(T)/build-asan $(COMMON) -DCMAKE_BUILD_TYPE=Debug \
@@ -123,7 +108,6 @@ downstream: install
 	  -DCMAKE_PREFIX_PATH="$(T)/install;$(T)/arrow-release/install"
 	cmake --build $(T)/build-downstream
 	$(T)/build-downstream/downstream $(ROOT)/testdata/files/mixed.parquet $(T)/downstream.parquet
-	$(T)/build-downstream/downstream-c $(T)/downstream.parquet
 
 check-fork:
 	$(ROOT)/scripts/check-cpp-fork.sh

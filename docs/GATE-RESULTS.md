@@ -1,5 +1,10 @@
 # Trade-store gate results (P2)
 
+> The harness these results came from (`bench/trade-store/`, with `tpq_query`) and the other
+> packages this report names (`rust/cread`, the Python package) were removed from the
+> repository after the format decision. They are in git history up to commit `4fa0254`; the
+> harness began as a copy of `~/Development/ETL/tmp/fmtbench/`.
+
 **Verdict: FAIL.** G3 fails on 2026-10-26: forked pyarrow reads ten tickers from T256k in 1.061×
 the time stock pyarrow takes on Z256k, and the limit is 1.00. G1, G2, G4, G5, G6 and G7 pass.
 

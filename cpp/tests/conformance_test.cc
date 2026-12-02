@@ -1,21 +1,16 @@
 // The conformance vectors of testdata/: every file read through the fork's
-// parquet::arrow::FileReader, through tparquet::ReadTable and through the C stream reader
-// (rust/cread) gives exactly expected/<name>.jsonl; the footer, codecs, physical types and page
-// types agree with files/manifest.json.
+// parquet::arrow::FileReader and through tparquet::ReadTable gives exactly
+// expected/<name>.jsonl; the footer, codecs, physical types and page types agree with
+// files/manifest.json.
 #include <cstring>
 #include <map>
 #include <set>
 
-#include <arrow/c/bridge.h>
 #include <parquet/column_page.h>
 #include <parquet/column_reader.h>
 #include <rapidjson/document.h>
 
 #include "common.h"
-
-#ifdef TPARQUET_HAVE_READ
-#include "tparquet_read.h"
-#endif
 
 namespace tparquet::test {
 namespace {
@@ -160,37 +155,6 @@ TEST(Conformance, OtherCodecValuesAreStillRefused) {
         << table.status().ToString();
   }
 }
-
-#ifdef TPARQUET_HAVE_READ
-
-/// The file read through the C stream reader, imported into Arrow C++.
-arrow::Result<std::shared_ptr<arrow::Table>> ReadThroughCStream(const std::filesystem::path& file,
-                                                                int64_t batch_size = 0) {
-  struct ArrowArrayStream stream;
-  if (tpr_open(file.c_str(), nullptr, 0, batch_size, &stream) != TPR_OK) {
-    char msg[512];
-    tpr_last_error(msg, sizeof msg);
-    return arrow::Status::IOError(msg);
-  }
-  ARROW_ASSIGN_OR_RAISE(auto reader, arrow::ImportRecordBatchReader(&stream));
-  return reader->ToTable();
-}
-
-TEST(Conformance, TheCStreamReaderReadsEveryVectorAsTheForkDoes) {
-  for (const auto& file : VectorFiles()) {
-    ASSERT_OK_AND_ASSIGN(auto from_c, ReadThroughCStream(file, 777));
-    ASSERT_OK_AND_ASSIGN(auto from_fork, ReadTable(file.string()));
-    const std::string c_rows = Jsonl(*from_c);
-    EXPECT_TRUE(c_rows == Expected(file)) << file.filename() << ": C stream rows differ";
-    EXPECT_TRUE(c_rows == Jsonl(*from_fork)) << file.filename() << ": the two readers disagree";
-    EXPECT_EQ(from_c->num_columns(), from_fork->num_columns());
-    for (int i = 0; i < from_c->num_columns(); ++i) {
-      EXPECT_EQ(from_c->field(i)->name(), from_fork->field(i)->name());
-    }
-  }
-}
-
-#endif
 
 }  // namespace
 }  // namespace tparquet::test

@@ -18,8 +18,7 @@
 #   4. pyarrow-venv                a fresh venv with only that wheel, pytest, numpy and polars
 #   5. pyarrow-test                cpp/arrow/python-tests: build flags, import, the conformance
 #                                  vectors read and written through pyarrow
-#   6. tpq-query-test              the C++ query tool against the same Arrow install
-#   7. the wheel's path and sha256 on stdout
+#   6. the wheel's path and sha256 on stdout
 #
 # Needs: a C++ toolchain, cmake, ninja, flex, bison, git, curl, zip, unzip, tar, pkg-config,
 # cargo and uv. On rey run it under a memory cap: `membound 48G scripts/ci-pyarrow-wheel.sh`
@@ -67,8 +66,6 @@ step "pyarrow-venv"
 make_cpp pyarrow-venv
 step "pyarrow-test"
 make_cpp pyarrow-test
-step "tpq-query-test"
-make_cpp tpq-query-test
 
 step "wheel"
 version=$(sed -n 's/^version=//p' "$root/cpp/arrow/build-pyarrow.sh")
