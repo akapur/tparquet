@@ -1,6 +1,6 @@
 # Local equivalents of .github/workflows/rust.yml. `make check` runs them all but the slow
 # ones (fuzz-smoke, mutants, fork-mutants, fork-upstream-tests).
-OWN := -p tparquet-core -p tparquet-capi -p tparquet-cread -p tparquet-jni -p tparquet
+OWN := -p tparquet-core -p tparquet-capi -p tparquet-cread -p tparquet
 JOBS ?= 2
 CARGO := cargo
 UPSTREAM := acceptance/rust-upstream/Cargo.toml
@@ -8,7 +8,7 @@ FUZZ_TIME ?= 60
 
 .PHONY: check fmt fmt-check clippy test c-test check-fork testdata testdata-check fuzz-smoke \
 	mutants fork-mutants fork-upstream-tests python-test python-mutants polars-test polars-mutants acceptance \
-	java-test cpp-test trino-test trino-mutants datafusion-test \
+	cpp-test \
 	bench-test bench-mutants bench
 
 check: fmt-check clippy test c-test check-fork testdata-check
@@ -38,9 +38,7 @@ c-test:
 
 check-fork:
 	scripts/check-fork.sh
-	scripts/check-fork-java.sh
 	scripts/check-cpp-fork.sh
-	scripts/check-duckdb-fork.sh
 
 testdata:
 	$(CARGO) run -j $(JOBS) -p tparquet --bin gen-testdata
@@ -62,11 +60,9 @@ fuzz-smoke:
 # also exits 3 when there are both timeouts and missed mutants, so missed.txt is checked.
 MUTANTS_OK = || { [ $$? -eq 3 ] && [ ! -s mutants.out/missed.txt ]; }
 
-# python/rust is judged by the Python suite (see python-mutants), which needs Python (the
-# DuckDB extension, a C++ fork, has its own run: `make -C duckdb mutation`). rust/jni is judged by
-# the Java suite (`make -C java jni-mutants`): without Java its test passes without testing anything
+# python/rust is judged by the Python suite (see python-mutants), which needs Python
 mutants:
-	$(CARGO) mutants --workspace -j $(JOBS) --exclude 'python/**' --exclude 'rust/jni/**' $(MUTANTS_OK)
+	$(CARGO) mutants --workspace -j $(JOBS) --exclude 'python/**' $(MUTANTS_OK)
 
 PYTHON_VENV := $(CURDIR)/python/.venv/bin/python
 
@@ -119,26 +115,11 @@ fork-mutants:
 fork-upstream-tests:
 	$(CARGO) test -j $(JOBS) -p tparquet-parquet --all-features --no-fail-fast -- --test-threads $(JOBS)
 
-# cross-language acceptance (acceptance/cross/run.sh): Rust, Go, Python and DuckDB each read
-# the vectors all four wrote; needs python/.venv with the package and `make -C duckdb build`
+# cross-language acceptance (acceptance/cross/run.sh): Rust, Python and C++ each read the
+# vectors all three wrote; needs python/.venv with the package and `make -C cpp build`
 acceptance:
 	acceptance/cross/run.sh
-
-# the JVM packages (java/README.md): the JNI binding, the parquet-java fork, Spark
-java-test:
-	$(MAKE) -C java test
 
 # the C++ library and the Arrow C++ fork (cpp/README.md)
 cpp-test:
 	$(MAKE) -C cpp test
-
-# Trino (trino/README.md): JDK 25 for its reactor, JDK 21 for the java/ modules it uses
-trino-test:
-	$(MAKE) -C trino test
-
-trino-mutants:
-	$(MAKE) -C trino mutants
-
-# DataFusion (datafusion/README.md): its own Cargo workspace, on a fork of parquet 59.3.2
-datafusion-test:
-	$(MAKE) -C datafusion check

@@ -12,11 +12,6 @@ exclude_re = [
     # before the next batch's rows (or by close at the end), with `<=` right away; the file is
     # the same either way (equivalent mutant).
     'rust/tparquet/src/transcode\.rs:.*replace < with <= in transcode',
-    # JNI binding. The value a native method returns when it has raised a Java exception (the
-    # fallback of `run`, -1 for these two) is discarded by the JVM, so deleting its `-` changes
-    # nothing Java can observe (equivalent mutants).
-    'rust/jni/src/lib\.rs:.*delete - in Java_io_aperiodic_tparquet_Pcodec_mode0',
-    'rust/jni/src/lib\.rs:.*delete - in Java_io_aperiodic_tparquet_NativeTestHooks_panic0',
     # Python reader. A read of a local file is not interrupted by a signal: no test can make
     # `read_at` fail with EINTR, so returning that error instead of retrying is not observable.
     'python/rust/file\.rs:.*replace match guard .*Interrupted with false in read_exact_at',

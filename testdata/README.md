@@ -1,6 +1,6 @@
 # Conformance vectors
 
-Every implementation of PCODEC (Rust, Go, Python, DuckDB) reads these files and must produce
+Every implementation of PCODEC (Rust, Python, C++) reads these files and must produce
 exactly the expected rows, and decodes the payload vectors exactly as listed. They are written
 by a deterministic generator:
 

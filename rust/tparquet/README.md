@@ -37,5 +37,5 @@ codec added, re-exported as `tparquet::parquet`. Use Arrow 60 crates with it. Ot
 your build that use upstream `parquet` do not get the codec. To give it to all of them,
 see [`INSTALL.md`](https://github.com/aperiodic-io/tparquet/blob/main/INSTALL.md#rust).
 
-Python, Polars, DuckDB, Go, Java, Spark, Trino, DataFusion, C and C++ packages are in the
+Python, Polars, C and C++ packages are in the
 [repository](https://github.com/aperiodic-io/tparquet).

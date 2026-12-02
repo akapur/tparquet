@@ -23,9 +23,8 @@ Every change follows the rules in [`AGENTS.md`](AGENTS.md). In short:
   The commit message says which test failed first, or why no test could.
 - Every implementation passes the vectors in `testdata/`. A change to the payload format
   changes [`spec/FORMAT.md`](spec/FORMAT.md) and the vectors in the same commit.
-- Every package is mutation tested: cargo-mutants for Rust, gremlins for Go, mutmut for Python,
-  PIT for Java, and the scripted mutants of the C++ and DuckDB forks. A surviving mutant is a
-  missing test or dead code.
+- Every package is mutation tested: cargo-mutants for Rust, mutmut for Python, and the scripted
+  mutants of the C++ fork. A surviving mutant is a missing test or dead code.
 - The forks stay small. Every change to a fork is listed in its `FORK.md` and checked against
   the upstream release by the `check-*` scripts in [`scripts/`](scripts).
 - Decoders treat their input as untrusted: they never panic and never allocate without a bound.
@@ -35,13 +34,8 @@ Keep a pull request to one change, and run the checks of what you changed before
 
 ```sh
 make check            # Rust: fmt, clippy, tests, C smoke test, fork check, vectors
-make -C go test       # Go
 make python-test      # Python
 make polars-test      # the Polars plugin
-make -C duckdb test   # DuckDB extension
-make java-test        # Java, the parquet-java fork, Spark
-make trino-test       # Trino
-make datafusion-test  # DataFusion and its parquet fork
 make cpp-test         # C++ and the Arrow C++ fork
 make acceptance       # cross-language
 ```

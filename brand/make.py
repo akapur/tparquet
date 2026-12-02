@@ -367,9 +367,7 @@ def social(f, name):
     svg.text(f.mono, "THE SIZE OF ZSTD(9) PARQUET", 13, w - 60, 182, p["muted"], anchor="r", tracking=0.08)
     svg.text(f.mono, f"{rows / 1e6:.1f}M ROWS · {n} DATASETS", 13, w - 60, 204, p["muted"], anchor="r", tracking=0.08)
     bars(svg, f, p, sizes, x0=268, y0=280, label_x=60, cells_per_250=46, bar_rows=6, pitch=10, size=15, grid_to=436)
-    svg.text(
-        f.mono, "Python · pandas · Polars · DuckDB · Go · Rust · Java · Spark · Trino · C++", 16, 60, 504, p["ink"]
-    )
+    svg.text(f.mono, "Python · pandas · Polars · DuckDB · Rust · C++", 16, 60, 504, p["ink"])
     stamp = f"BENCH · {BENCH_DATE.strftime('%d %b %Y').upper()}"
     foot(
         svg, f, p, w, h, 60, "github.com/aperiodic-io/tparquet", "issues and pull requests welcome", stamp, small=False

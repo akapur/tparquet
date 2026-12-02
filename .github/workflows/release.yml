@@ -17,7 +17,7 @@ on:
   workflow_dispatch:
     inputs:
       publish-crates:
-        description: "Also publish the crates.io crates crates.io lacks (no PyPI): for a crate outside the tagged versions, such as tparquet-parquet 59.3.2"
+        description: "Also publish the crates.io crates crates.io lacks (no PyPI): for a crate outside the tagged versions, such as a new version of tparquet-parquet"
         type: boolean
         default: false
 

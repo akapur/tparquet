@@ -13,8 +13,6 @@ on:
       - "scripts/check-fork.sh"
       - "scripts/check-publish.sh"
       - "scripts/publish-crates.sh"
-      - "scripts/package-parquet-59.sh"
-      - "datafusion/parquet/**"
       - "python/Cargo.toml"
       - "polars-tparquet/pyproject.toml"
       - "rustfmt.toml"
@@ -32,8 +30,6 @@ on:
       - "scripts/check-fork.sh"
       - "scripts/check-publish.sh"
       - "scripts/publish-crates.sh"
-      - "scripts/package-parquet-59.sh"
-      - "datafusion/parquet/**"
       - "python/Cargo.toml"
       - "polars-tparquet/pyproject.toml"
       - "rustfmt.toml"
@@ -155,11 +151,10 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           git diff "origin/${{ github.base_ref }}...HEAD" > pr.diff
-          # python/ has its own mutation run (python.yml), and so has
-          # rust/jni, judged by the Java suite (java.yml, make -C java jni-mutants). Exit 3: some
+          # python/ has its own mutation run (python.yml). Exit 3: some
           # mutants made the tests hang (detected); accepted only when none was missed (see the
           # Makefile's MUTANTS_OK)
-          cargo mutants --workspace --in-diff pr.diff -j 2 --exclude 'python/**' --exclude 'rust/jni/**' \
+          cargo mutants --workspace --in-diff pr.diff -j 2 --exclude 'python/**' \
             || { [ $? -eq 3 ] && [ ! -s mutants.out/missed.txt ]; }
       - name: every mutant (weekly and on demand)
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

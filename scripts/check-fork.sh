@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Checks the forks of the arrow-rs parquet crate against upstream (each fork's FORK.md):
+# Checks the fork of the arrow-rs parquet crate against upstream (the fork's FORK.md):
 # downloads the upstream crate, verifies its sha256, and fails unless the diff between it and
 # the vendored tree (git-tracked files, without FORK.md and FORK.patch) is exactly the fork's
 # FORK.patch.
 #
-#   scripts/check-fork.sh [DIR...]            check every fork (or only those in DIR...)
-#   scripts/check-fork.sh --update [DIR...]   rewrite their FORK.patch from the tree
+#   scripts/check-fork.sh [DIR...]            check the fork (DIR, if given, must name it)
+#   scripts/check-fork.sh --update [DIR...]   rewrite its FORK.patch from the tree
 set -euo pipefail
 
-# the forks: directory, upstream parquet version, sha256 of the published .crate
+# the fork: directory, upstream parquet version, sha256 of the published .crate (one entry per
+# fork; the checks below take any number)
 forks=(
     "rust/parquet 60.1.0 806eaa0f1c0436dcb43bee8e6a82bf2efff90521a60172f8281cb9ef577b43a4"
-    "datafusion/parquet 59.3.2 8eb260d566f2fbdabe356d26aaa5d13403aac29b5b4e44463b8f9bd7b2b12680"
 )
 
 update=false

@@ -14,8 +14,8 @@ Parquet wherever data leaves that tier.
 ## Inside the tier
 
 Put data here when it is mostly numeric (timestamps, prices, sizes, ids, readings), kept for
-a long time, and read by a small set of engines you operate: Python, Polars, DuckDB with the
-extension, Go, Rust, DataFusion, or Spark and Trino with the forked jars. Typical tiers:
+a long time, and read by a small set of engines you operate: Python, Polars, DuckDB from
+Python, Rust, or C++ on the Arrow fork. Typical tiers:
 
 - the history of tick, quote and book data behind a research environment;
 - the archive under a hot store that holds only recent days;
@@ -57,15 +57,22 @@ import tparquet as tpq
 tpq.transcode("trades.parquet", "out/trades.parquet", target="standard", base="zstd(9)")
 ```
 
-A query whose result leaves the tier, in DuckDB:
+A query whose result leaves the tier, in DuckDB from Python:
 
-```sql
-COPY (SELECT * FROM read_tparquet('trades/*.parquet') WHERE day = '2025-06-01')
-TO 'out/trades.parquet' (FORMAT parquet, COMPRESSION zstd);
+```python
+import duckdb
+import tparquet.duckdb
+
+con = duckdb.connect()
+tparquet.duckdb.register(con, "trades", "trades.parquet")
+con.sql("""
+    COPY (SELECT * FROM trades WHERE day = '2025-06-01')
+    TO 'out/trades.parquet' (FORMAT parquet, COMPRESSION zstd)
+""")
 ```
 
-DuckDB's own writer does not keep NaN payloads (`duckdb/README.md`, *Writing PCODEC*); use
-`tparquet decode` or `transcode` when the copy must be bit for bit.
+DuckDB's own writer does not keep NaN payloads; use `tparquet decode` or `transcode` when the
+copy must be bit for bit.
 
 The copy is larger than the tparquet file. It is not necessarily the size of the file the data
 came from either: `decode` uses the base codec with the writer's default encodings, not

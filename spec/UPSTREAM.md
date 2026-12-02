@@ -190,7 +190,7 @@ notes of [19 March](https://www.mail-archive.com/dev@parquet.apache.org/msg26303
 | Comparison with BYTE_STREAM_SPLIT plus ZSTD | 2024 | Part of the tuned baseline (0.68×) |
 | Comparison with ALP | 2025 | Rationale; ALP plus ZSTD in Evaluation |
 | Much more complex than other Parquet encodings | 2024, 2025 | The smallest mode set (Spec); a codec spec kept outside `Encodings.md` |
-| A single maintainer and little adoption; Parquet files are long-term storage, so don't be an early adopter | 2024 | pcodec reported a second maintainer and users (Zarr, CnosDB) in 2025. tparquet adds implementations across engines, but they share one core. The pinned format, two independent implementations and the shared test files limit what depends on pcodec's maintainers. Backers: item 5 |
+| A single maintainer and little adoption; Parquet files are long-term storage, so don't be an early adopter | 2024 | pcodec reported a second maintainer and users (Zarr, CnosDB) in 2025. tparquet adds implementations on arrow-rs and Arrow C++, but they share one core. The pinned format, two independent implementations and the shared test files limit what depends on pcodec's maintainers. Backers: item 5 |
 | Numeric data is a small share of bytes (about 3% to 7% at Databricks); benchmarks are niche | 2025 | Evaluation: open datasets, numeric byte share, distributions |
 | "The bar to add new encodings is/should be very high"; the proposer carries the burden of proof | 2025 | Accepted: implementations, tests and data come with the proposal |
 | Selection criteria: an industrial or foundation backer, implementations in other languages, long-term support | March 2025 sync | Items 1 and 5 |
