@@ -5,7 +5,6 @@
 #include <map>
 #include <set>
 
-#include <arrow/c/bridge.h>
 #include <arrow/util/compression.h>
 #include <parquet/column_page.h>
 #include <parquet/column_reader.h>
@@ -14,10 +13,6 @@
 
 #include "common.h"
 #include "table_gen.h"
-
-#ifdef TPARQUET_HAVE_READ
-#include "tparquet_read.h"
-#endif
 
 namespace tparquet::test {
 namespace {
@@ -63,25 +58,6 @@ std::map<std::string, std::set<parquet::PageType::type>> PageTypes(std::shared_p
   return out;
 }
 
-#ifdef TPARQUET_HAVE_READ
-/// The rows of a file as the Rust reader (rust/cread) reads them.
-std::string RustRows(std::shared_ptr<arrow::Buffer> file) {
-  TempDir dir;
-  const auto path = dir.path / "t.parquet";
-  WriteFile(path, file->ToString());
-  struct ArrowArrayStream stream;
-  if (tpr_open(path.c_str(), nullptr, 0, 0, &stream) != TPR_OK) {
-    char msg[512];
-    tpr_last_error(msg, sizeof msg);
-    return std::string("tpr_open failed: ") + msg;
-  }
-  auto reader = arrow::ImportRecordBatchReader(&stream).ValueOrDie();
-  auto table = reader->ToTable();
-  if (!table.ok()) return "read failed: " + table.status().ToString();
-  return Jsonl(**table);
-}
-#endif
-
 TEST(Writer, ParsesPolicies) {
   for (Policy p : {Policy::kAuto, Policy::kPcodec, Policy::kBase}) {
     ASSERT_OK_AND_ASSIGN(auto back, ParsePolicy(PolicyName(p)));
@@ -126,10 +102,6 @@ TEST(Writer, EveryTypeRoundTripsThroughEveryPolicyPageVersionAndRowGroupSize) {
           EXPECT_EQ(types.count(v2 ? parquet::PageType::DATA_PAGE : parquet::PageType::DATA_PAGE_V2), 0u)
               << path;
         }
-#ifdef TPARQUET_HAVE_READ
-        // the Rust reader reads the C++ files the same: the codec id and payloads agree
-        EXPECT_EQ(FirstDiff(RustRows(file), want), "") << "the Rust reader";
-#endif
       }
     }
   }

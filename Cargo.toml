@@ -1,31 +1,18 @@
 [workspace]
 resolver = "3"
-members = ["rust/core", "rust/capi", "rust/cread", "rust/jni", "rust/parquet", "rust/tparquet", "python"]
+members = ["rust/core", "rust/capi"]
 
 [workspace.package]
 edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0"
-repository = "https://github.com/aperiodic-io/tparquet"
+repository = "https://github.com/akapur/tparquet"
 
 [workspace.dependencies]
 pco = "=1.0.4"
 zstd = { version = "0.14", default-features = false }
 proptest = "1"
-# the fork in rust/parquet, published as tparquet-parquet (rust/parquet/FORK.md); the library
-# keeps the name parquet. The arrow crates it is built against follow it.
-parquet = { package = "tparquet-parquet", version = "=60.1.0", path = "rust/parquet", default-features = false }
-arrow = { version = "=60.1.0", default-features = false }
-arrow-array = "=60.1.0"
-arrow-schema = "=60.1.0"
-arrow-buffer = "=60.1.0"
-arrow-data = "=60.1.0"
-arrow-select = "=60.1.0"
-arrow-ipc = "=60.1.0"
-arrow-cast = "=60.1.0"
-arrow-csv = "=60.1.0"
 
-# the vendored parquet crate and its test suite are large: keep debug info small
 [profile.dev]
 debug = "line-tables-only"
 incremental = false
@@ -33,9 +20,6 @@ incremental = false
 [profile.dev.package."*"]
 debug = false
 # tests (and every mutant) run much faster with optimized dependencies
-opt-level = 2
-
-[profile.dev.package.tparquet-parquet]
 opt-level = 2
 
 [profile.dev.package.tparquet-core]

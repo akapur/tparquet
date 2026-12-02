@@ -53,7 +53,7 @@ If `make_reference.py` exits 137 at 64G, stop and report: do not raise the cap.
 ## Conventions for every task
 
 - Paths. `H` = `bench/trade-store/harness`. `DATA` = `~/tmp/tparq-bench/gate` (generated, not in
-  the repo): `DATA/<day>.R.arrow`, `DATA/readset/<day>.<fmt>.parquet`, `DATA/logs/`.
+  the repo): `DATA/<day>.R.arrow`, `DATA/<day>.E.arrow`, `DATA/readset/<day>.<fmt>.parquet`, `DATA/logs/`.
   `PY_STOCK` = `target/bench/venv-stock-cp314/bin/python` (Task 1). `PY_FORK` =
   `target/cpp/venv-fork-cp314/bin/python`. `PY_TPQ` = `~/tmp/fmtbench-venv/bin/python` (3.13
   with the tparquet Rust writer; used only by Task 3's reference write). `TPQ_QUERY` =
@@ -98,14 +98,25 @@ If `make_reference.py` exits 137 at 64G, stop and report: do not raise the cap.
 - **D3. The reference table R.** `make_reference.py DAY` (stock venv): `read_source_csv` then
   `transform_day` from the snapshot on `trades_v1/<DAY>.csv.gz`, converted to Arrow
   (`DataFrame.to_arrow()`, `ticker` cast to `pa.string()`), written to
-  `DATA/<day>.R.arrow` uncompressed IPC. Its schema must be, in order, all `not null`:
-  `ticker: string`, `sip_timestamp: timestamp[ns, tz=UTC]`, `sequence_number`,
-  `participant_timestamp`, `trf_timestamp`, `price_e6`, `size_e6`: `int64`, `exchange`, `trf`,
+  `DATA/<day>.R.arrow` uncompressed IPC: ETL's output, no other change. Its schema must be, in
+  order, all `not null`: `ticker: string`, `sip_timestamp: timestamp[ns, tz=UTC]`,
+  `sequence_number: int64`, `participant_timestamp`, `trf_timestamp`: `timestamp[ns, tz=UTC]`,
+  `price_e6`, `size_e6`: `int64`, `exchange`, `trf`,
   `tape`, `correction`, `condition_settlement`, `condition_tte_reason`,
   `condition_hours_or_sold`, `condition_trade_detail`: `uint8`, `trade_through_exempt_flag:
-  bool`, `unparsed_1`..`unparsed_4`: `uint8` (the 2026-11-16 `Z256k` files' schema); a
-  different schema is a stop-and-report. It asserts `ticker` runs are contiguous (the
-  transform sorts by its `SORT_KEY`), and prints the row count and the CSV's data-line count.
+  bool`, `unparsed_1`..`unparsed_4`: `uint8`; a different schema is a stop-and-report. It asserts
+  `ticker` runs are contiguous (the transform sorts by its `SORT_KEY`), and prints the row count
+  and the CSV's data-line count.
+- **D3a. The encoded table E (decided 2026-11-24).** No lossy encoding: an efficiency change must
+  be reversible. `make_reference.py` also writes `DATA/<day>.E.arrow` (uncompressed IPC) =
+  `encode_offsets(R)`: `participant_timestamp` and `trf_timestamp` become `int64 not null`
+  `sip_timestamp − v`, with **no special case** for ETL's absent value 0 (it becomes `sip`).
+  `decode_offsets` (v = sip − offset, cast back to `timestamp[ns, tz=UTC]`) inverts it exactly.
+  Both live in `H/common.py` and replace the old `with_offsets` (which mapped 0 to 0 and collided
+  with v == sip); `load_source(day)` reads `DATA/<day>.E.arrow` as is. No full-day round-trip
+  check; a unit test checks `decode_offsets(encode_offsets(t)) == t` on the slice. E's sizes are
+  not comparable with the 2026-11-16/18 runs, which used the old encoding. **Every gate file
+  (D4) is written from E, and Task 4 compares against E.** In D4 and Task 3, `R` means E.
 - **D4. The gate files.** `write_gate_files.py DAY`, one child process per file:
   - `Z256k`, stock venv: the `Z256k` spec of `H/shortlist.json` written by the pyarrow branch
     of `write_spec` in `H/make_formats.py` (zstd 9, 262,144-row groups, the spec's encodings,
@@ -195,21 +206,26 @@ Files: `bench/trade-store/harness/*` (copied per D1), `bench/trade-store/harness
 - **Tier** — opus + medium (T4)
 
 Files: `bench/trade-store/etl_snapshot/` (D2), `bench/trade-store/harness/make_reference.py`,
+`bench/trade-store/harness/common.py` (D3a), `bench/trade-store/harness/README.md` (R and E),
 `bench/trade-store/harness/test_make_reference.py`.
 
 1. Test first (`test_make_reference.py`, stock venv): on the first 50,000 data lines of
    `trades_v1/2018-06-13.csv.gz` (written gzip'd to a pytest `tmp_path`, header kept), the
    snapshot's `transform_day(read_source_csv(...))` equals ETL's own output for the same
    slice. ETL's output is produced once by running ETL's venv
-   (`~/Development/ETL/.venv/bin/python`, read-only use, `membound 8G`) on the slice and saving
+   (`~/Development/ETL/.venv/bin/python`, read-only use, **no** `membound`: the test runs under
+   `make harness-test`'s `membound 4G`, which bounds the child, and nesting is forbidden) on the
+   slice and saving
    IPC to `tmp_path`; the test compares with `pa.Table.equals`. A second test runs
    `make_reference.py` on the slice and checks the IPC file's schema, row count, and that
-   `ticker` runs are contiguous. Both fail first (no snapshot, no script).
-2. Copy the snapshot per D2; write `make_reference.py` per D3.
+   `ticker` runs are contiguous, and that the E file has D3a's schema and decodes to R. A third
+   test checks `decode_offsets(encode_offsets(R)) == R` and that an absent (0) value round-trips.
+   They fail first (no snapshot, no script, no `encode_offsets`).
+2. Copy the snapshot per D2; write `make_reference.py` per D3 and D3a; update `H/common.py`.
 3. Run it for 2026-10-26 (`membound 64G`) and 2018-06-13 (`membound 24G`) in the background.
 
 **Done when:** both tests pass; `DATA/2026-10-26.R.arrow` has 116,597,573 rows and
-`DATA/2018-06-13.R.arrow` 35,710,933 rows (the row counts of the 2026-11-16 bench files; a
+`DATA/2018-06-13.R.arrow` 35,710,933 rows, each E file the same count (the row counts of the 2026-11-16 bench files; a
 different count is a stop-and-report, not a fix), each log ends `DONE rc=0` with its
 `PEAK_RSS_KIB`, which the task report states.
 
@@ -220,7 +236,7 @@ different count is a stop-and-report, not a fix), each log ends `DONE rc=0` with
 Files: `bench/trade-store/harness/write_gate_files.py`,
 `bench/trade-store/harness/test_write_gate_files.py`.
 
-1. Test first, on a 200,000-row slice of `DATA/2018-06-13.R.arrow` (first rows, so whole ticker
+1. Test first, on a 200,000-row slice of `DATA/2018-06-13.E.arrow` (first rows, so whole ticker
    runs): `write_gate_files.py --day D --rows 200000 --out tmp_path` writes the four files of D4;
    the test checks that `T256k`'s footer has PCODEC on exactly the columns `T256k_rs` has it on,
    V2 data pages, no dictionary on PCODEC columns, 262,144-row groups (one, at this size), a page
@@ -246,18 +262,18 @@ Files: `bench/trade-store/harness/check_gate.py`, `bench/trade-store/harness/tes
 
 | reader | interpreter | file | compared to |
 |---|---|---|---|
-| stock pyarrow | `PY_STOCK` | `Z256k` | R |
-| forked pyarrow | `PY_FORK` | `T256k`, `TS256k` | R |
-| C++ | `TPQ_QUERY --compare-to DATA/<day>.R.arrow --oracle-format ipc` | `T256k`, `TS256k`, `Z256k` | R |
+| stock pyarrow | `PY_STOCK` | `Z256k` | E |
+| forked pyarrow | `PY_FORK` | `T256k`, `TS256k` | E |
+| C++ | `TPQ_QUERY --compare-to DATA/<day>.E.arrow --oracle-format ipc` | `T256k`, `TS256k`, `Z256k` | E |
 
 for each query of D6 except `raw` (`tickers10` checks each ticker). Python children compute the
-query on R with the same columns and `pc.field("ticker")` filter (`pa.dataset` over the IPC
+query on E with the same columns and `pc.field("ticker")` filter (`pa.dataset` over the IPC
 file), compare with `pa.Table.equals`, and print one JSON line per comparison. Exit 1 on any
 mismatch, after printing the first differing column and row.
 
 1. Test first: on Task 3's small files (regenerated into `tmp_path` by calling
    `write_gate_files.py`), every comparison is equal; with one `price_e6` value changed in a
-   copy of R, the checker exits 1 and names `price_e6`. Fails first (no script).
+   copy of E, the checker exits 1 and names `price_e6`. Fails first (no script).
 2. Implement; run both days in the background.
 
 **Done when:** the test passes; for both days every comparison line reads `"equal": true` (24

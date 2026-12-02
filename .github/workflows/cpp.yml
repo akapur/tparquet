@@ -1,7 +1,7 @@
 name: cpp
 
-# C and C++: the Arrow C++ fork (cpp/arrow), the tparquet C++ library and CLI (cpp/), and the
-# C stream reader (rust/cread). See cpp/README.md.
+# C++: the Arrow C++ fork (cpp/arrow) and the tparquet C++ library and CLI (cpp/). See
+# cpp/README.md.
 on:
   push:
     branches: [main]
@@ -9,26 +9,22 @@ on:
       - "cpp/**"
       - "rust/core/**"
       - "rust/capi/**"
-      - "rust/cread/**"
-      - "rust/parquet/**"
-      - "rust/tparquet/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "testdata/**"
       - "scripts/check-cpp-fork.sh"
+      - "scripts/ci-pyarrow-wheel.sh"
       - ".github/workflows/cpp.yml"
   pull_request:
     paths:
       - "cpp/**"
       - "rust/core/**"
       - "rust/capi/**"
-      - "rust/cread/**"
-      - "rust/parquet/**"
-      - "rust/tparquet/**"
       - "Cargo.toml"
       - "Cargo.lock"
       - "testdata/**"
       - "scripts/check-cpp-fork.sh"
+      - "scripts/ci-pyarrow-wheel.sh"
       - ".github/workflows/cpp.yml"
   schedule:
     - cron: "41 3 * * 1" # weekly mutation testing
@@ -61,21 +57,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y thrift-compiler
       - run: scripts/check-cpp-fork.sh
 
-  cread:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1 (master)
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo fmt -p tparquet-cread --check
-      - run: cargo clippy --locked --no-deps -p tparquet-cread --all-targets -- -D warnings
-      - run: cargo test --locked -p tparquet-cread
-      - name: plain-C smoke test (static and shared)
-        run: make -C rust/cread c-test
-
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -101,11 +82,49 @@ jobs:
         run: make -C cpp test JOBS=4
       - name: the installed CMake package, from a downstream project
         run: make -C cpp downstream JOBS=4
-      - name: the C++ CLI reads its own vectors and the Rust ones
+      - name: the C++ CLI reads the vectors and the ones it writes from them
         run: |
+          target/cpp/build-release/tparquet-cpp-vectors check testdata
           target/cpp/build-release/tparquet-cpp-vectors write "$RUNNER_TEMP/cpp" testdata
           target/cpp/build-release/tparquet-cpp-vectors check "$RUNNER_TEMP/cpp"
-          cargo run -q -p tparquet --bin gen-testdata -- --check "$RUNNER_TEMP/cpp"
+
+  # the pyarrow wheel on the fork: Arrow's python variant (vcpkg dependencies), the wheel and its
+  # tests. The first run builds vcpkg's ports and Arrow from source.
+  pyarrow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: >-
+          sudo apt-get update && sudo apt-get install -y cmake ninja-build ccache flex bison
+          thrift-compiler pkg-config curl zip unzip tar autoconf automake libtool
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1 (master)
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - run: uv python install 3.14
+      # Arrow's source and build tree, the installed vcpkg manifest, vcpkg's binary cache
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            target/cpp/dl
+            target/cpp/arrow-src
+            target/cpp/arrow-python
+            target/cpp/vcpkg_installed
+            target/ccache
+            ~/.cache/vcpkg/archives
+          key: cpp-arrow-python-${{ runner.os }}-${{ hashFiles('cpp/arrow/**', 'cpp/vcpkg.json') }}
+          restore-keys: cpp-arrow-python-${{ runner.os }}-
+      # VCPKG_ROOT unset: the script clones vcpkg (the runner's copy may lack the baseline)
+      - name: the wheel and its tests
+        run: env -u VCPKG_ROOT scripts/ci-pyarrow-wheel.sh
+        env:
+          JOBS: "4"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pyarrow-fork-wheel
+          path: target/cpp/wheels/*.whl
 
   asan:
     runs-on: ubuntu-latest
@@ -150,9 +169,6 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2 # v2.90.0
-        with:
-          tool: cargo-mutants
       - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
@@ -165,14 +181,9 @@ jobs:
           restore-keys: cpp-arrow-release-${{ runner.os }}-
       - name: the fork's changed functions (cpp/mutation, every mutant caught)
         run: make -C cpp mutants JOBS=4
-      - name: cargo mutants on rust/cread
-        # exit 3: only timeouts, accepted when nothing was missed (as the root Makefile does)
-        run: cargo mutants -p tparquet-cread -j 2 || { [ $? -eq 3 ] && [ ! -s mutants.out/missed.txt ]; }
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cpp-mutants
-          path: |
-            target/cpp/mutation.out
-            mutants.out
+          path: target/cpp/mutation.out
           if-no-files-found: ignore

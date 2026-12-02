@@ -1,5 +1,9 @@
 # tparquet fixes needed for the ETL trade store
 
+> A record from 2026-11-22 to 2026-12-01. The Python package, the Polars plugin, `rust/cread`
+> and the Rust Parquet reader it describes were removed afterwards; only the Arrow C++ fork
+> path remains. They are in git history up to commit `4fa0254`.
+
 Written 2026-11-22 from the ETL trade-store format bench (`~/Development/ETL`, plan
 `docs/plans/2026-11-16-trade-store-format-tuning-bench-plan.md` in the
 `.claude/worktrees/trade-store-format-bench` worktree). The ETL side is paused: its decision
@@ -39,18 +43,28 @@ only if the forked pyarrow falls short of the targets.
 
 ## Work, in order
 
-Planned 2026-11-22 in two plans, executed in order:
+Done (P1 `docs/plans/2026-11-22-P1-arrow-fork-pyarrow.md`, P2
+`docs/plans/2026-11-22-P2-trade-store-gate.md`): the gate **FAILS** on G3 alone (tickers10 1.061×
+Z256k, limit 1.00); see `docs/GATE-RESULTS.md`. The re-run on the fixed build
+(2026-12-01) passes G3 (0.990); of the gating day's gates it fails only G5 tickers10 (0.113):
+`tpq_query` is 3–14% slower than pyarrow on cold tickers10 reads, as fast warm, cause not found.
+On 2018-06-13, which does not gate, G4 fails (1.103).
 
-1. `docs/plans/2026-11-22-P1-arrow-fork-pyarrow.md`: the fork built with the components pyarrow
-   needs (jemalloc, as stock pyarrow), pyarrow's Cython taught PCODEC (part of `FORK.patch`),
-   a pyarrow 26.0.1+tparquet.1 wheel for CPython 3.14 built on rey (`make -C cpp pyarrow
-   PYTHON=...`), and the C++ query tool `bench/trade-store/cpp/tpq_query` (a thin CLI over
-   `arrow::dataset`).
-2. `docs/plans/2026-11-22-P2-trade-store-gate.md`: the ETL harness moved into
-   `bench/trade-store/`, gate files regenerated from the Massive CSVs through a snapshot of
-   ETL's transform, writer parity against the tparquet Rust writer, a three-way correctness
-   check (Massive → transform = stock pyarrow on Z256k = forked pyarrow = C++), the cold HDD
-   run at 4M with a diagnosis of every reader, and a PASS/FAIL report. It stops there.
+**Decided 2026-12-01: the trade store uses tparquet's PCODEC compression (T256k).** On HDD it reads
+no slower than Z256k beyond noise at 1, 4, 8 and 64 threads (one copy per format, so the size of its
+lead depends on placement), decodes at the same CPU cost, and is 15–25% smaller (`GATE-RESULTS.md`,
+"Second run"). This repo's work was to choose the format; the Massive ETL work settles the data
+format itself.
+
+Warm measurements (2026-12-01, files in memory, 64 threads) point at our build as the cause of the
+G3 gap; the cold re-run agrees (the fork's tickers10 0.919× its first-run time, stock 0.986×; G3
+0.990). Ubuntu's GCC predefines `_FORTIFY_SOURCE=3`; with it, the fork wheel read tickers10 from
+Z256k 7–10% slower than the stock wheel (0.35 s against 0.32 s), with it off within noise of it. On
+the fixed build T256k and Z256k are within the warm runs' noise (about ±5%), either way round. Not
+the cause: the allocator, vcpkg (upstream's wheels use it too), the GCC version (14 is as slow as
+15). `cpp/arrow/build.sh`, `build-pyarrow.sh` and `cpp/Makefile` now turn it off; the wheel also
+builds mimalloc in and uses it by default, as stock does (jemalloc via
+`ARROW_DEFAULT_MEMORY_POOL=jemalloc`).
 
 Settled with the user on 2026-11-22:
 
@@ -63,6 +77,13 @@ Settled with the user on 2026-11-22:
 - **No portable wheel.** Build on rey for the newest CPython 3.14 and rebuild for new releases;
   obiwan and yoda (Ubuntu 24.04, glibc 2.39) get it after their move to 26.04. How ETL pins it
   is ETL's decision when it adopts the wheel (per-host builds and hash pins conflict).
+- **C/C++ dependencies come from vcpkg** (settled 2026-11-24), not apt: `cpp/vcpkg.json`,
+  pinned to Arrow 26.0.1's `versions.txt` where vcpkg has the version, for every `cpp/` build.
+  Arrow's `BUNDLED` mode was the alternative; vcpkg also covers our tests and keeps the pins in
+  this repo. CI still uses apt until it is moved (P1 plan, out of scope).
+- **The wheel stays `26.0.1+tparquet.1` until one leaves the branch** (settled 2026-11-24).
+  A patch change before then rebuilds `.1` in place; `+tparquet.N` is bumped once a wheel has
+  been used outside the branch that built it.
 - **Spinpool only, recordsize 4M**; NVMe is not measured. A recordsize sweep comes later.
 - **Targets are relative to the same run** (stock pyarrow on Z256k, interleaved), not the
   absolute numbers below.
@@ -74,6 +95,28 @@ Settled with the user on 2026-11-22:
   run under `membound` (12G per mutant, 48G per run, `--timeout 400`, `-j 2`).
 - Stock pyarrow **aborts the process** on a PCODEC file (`Unsupported compression codec value:
   20547`); ETL checks `pa.Codec.is_available("pcodec")` at startup.
+
+## Next: the store's per-ticker reader (not started)
+
+Measured 2026-12-01, stock pyarrow on 2026-10-26 Z256k, file in memory (warm), one ticker per
+`pq.read_table(..., filters=[("ticker", "==", t)])`, ten tickers in turn (tickers10):
+
+- **Decoding tickers as dense strings is 20× the cost of keeping the dictionary.** One thread,
+  the whole `ticker` column: 2.0 s dense, 0.1 s with `read_dictionary=["ticker"]`; every row of
+  a one-ticker result carries the same ticker. How much of a ticker read this is was not
+  measured.
+- **`read_dictionary=["ticker"]` with the filter is 20× slower** (6.0 s against 0.30 s for
+  tickers10 at 64 threads, system allocator): the row groups' min/max statistics apparently no
+  longer prune once the column is dictionary-typed, so every row group is read. Not yet
+  confirmed in Arrow's source.
+- **64 threads is past the best for one ticker.** tickers10 takes 0.25 s at 4 threads, 0.31 s at
+  64; a full read is fastest at 32 (0.45 s, jemalloc). One ticker spans a few row groups, so
+  most of the pool idles. The allocator makes no difference to ticker reads; for full reads
+  mimalloc is faster below about 8 threads, jemalloc above (64: 0.50 s against 0.65 s).
+
+To try: prune row groups by the ticker's min/max in the reader itself, read the survivors with
+`read_dictionary=["ticker"]` (or without the ticker column), and read several tickers at once
+with a few threads each instead of one ticker with 64. Measure cold on spinpool, as the gate.
 
 ## Deferred: tparquet Rust reader fixes (only if the forked pyarrow misses the targets)
 

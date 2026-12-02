@@ -9,26 +9,41 @@ over the verified source release:
 | upstream | Apache Arrow 26.0.1, `apache-arrow-26.0.1.tar.gz` |
 | source | `https://dlcdn.apache.org/arrow/arrow-26.0.1/apache-arrow-26.0.1.tar.gz` |
 | sha512 | `2ee7efc6ae5b1a2d2c4f2daa52110d16d2e64c02f27f341b462459341528bdcdc796c043c4834baa80dbcb4bac0219d1c705741485973e9207656124f83e74dd` |
-| patch | `FORK.patch`: the complete diff of `cpp/`, 15 files |
+| patch | `FORK.patch`: the complete diff of `cpp/` and `python/pyarrow/`, 20 files (15 and 5) |
 
 The sha512 is the one Apache publishes next to the tarball
 (`apache-arrow-26.0.1.tar.gz.sha512`).
 
 - `prepare.sh [DEST]` downloads the tarball (cached in `target/cpp/dl`), checks the sha512,
   extracts it and applies `FORK.patch` into `target/cpp/arrow-src`.
-- `deps.sh` builds the two dependencies Ubuntu 24.04 packages too old (xsimd 14.3.0 and
-  simdjson 4.6.11, from Debian's source tarballs, checked by sha256) into `target/cpp/deps`.
-  Arrow's own bundled-dependency downloads go to github.com; everything else comes from apt.
-- `build.sh release|asan` configures, builds and installs a minimal Arrow (Arrow core, IPC,
+- `cpp/vcpkg.json` is the vcpkg manifest of every C/C++ dependency of the `cpp/` builds
+  (vcpkg manifest mode, triplet `x64-linux-release`, static, installed into
+  `target/cpp/vcpkg_installed`), pinned to the versions of Arrow's `cpp/thirdparty/versions.txt`
+  where vcpkg has them; re2, rapidjson and utf8proc come from the baseline. jemalloc and
+  mimalloc (the `python` variant only) are fetched by Arrow's own bundled-dependency mechanism;
+  everything else comes from vcpkg.
+- `build.sh release|asan|python` configures, builds and installs a minimal Arrow (Arrow core, IPC,
   Parquet; ZSTD, Snappy, LZ4, Brotli, zlib; shared libraries) with `-DARROW_WITH_PCODEC=ON`
   into `target/cpp/arrow-<variant>/install`. `asan` is clang with ASan, UBSan and
-  SanitizerCoverage.
+  SanitizerCoverage. `python` is `release` plus compute, CSV, JSON, dataset, Acero, filesystem,
+  mimalloc (the default pool, as in stock wheels) and jemalloc, RE2 and utf8proc, for the pyarrow
+  build, with `-DARROW_RPATH_ORIGIN=ON`: each library gets a `$ORIGIN` RUNPATH, so inside the
+  wheel `libarrow_dataset.so` finds `libparquet.so` and `libarrow_acero.so` next to it.
+  `release` and `python` build with `_FORTIFY_SOURCE` off: Ubuntu's GCC predefines it at level
+  3, which made Arrow's string kernels about 3× slower than the stock wheel's (see `build.sh`).
+- `build-pyarrow.sh PYTHON` builds a pyarrow wheel (version `26.0.1+tparquet.N`) from the fork's
+  `python/` against `target/cpp/arrow-python/install`, with the Arrow libraries bundled into the
+  wheel, into `target/cpp/wheels/`. It builds in a fresh copy, `target/cpp/pyarrow-build/<tag>/src`,
+  so `target/cpp/arrow-src` stays a clean patched tree. `make -C cpp pyarrow`, `pyarrow-venv`
+  (`target/cpp/venv-fork-<tag>`) and `pyarrow-test` (`python-tests/`) wrap it.
 - `scripts/check-cpp-fork.sh` downloads and verifies the release, checks that this file
   records its sha512, that `FORK.patch` applies cleanly, that the files it changes are exactly
   the ones listed below, and (with the `thrift` compiler installed) that its change to the
   checked-in generated thrift code is what the compiler generates for its change to
   `parquet.thrift`. `scripts/check-cpp-fork.sh --update` rewrites `FORK.patch` from an edited
-  `target/cpp/arrow-src`; every change must also be listed below.
+  `target/cpp/arrow-src`, and fails if its `python/` differs from the release outside
+  `python/pyarrow/` (the wheel is built from all of `python/`); every change must also be
+  listed below.
 
 ## Design
 
@@ -65,6 +80,18 @@ page writer passes it in a `PcodecCodecOptions` (a `CodecOptions` subclass, like
 | `cpp/src/arrow/util/config.h.cmake` | | `#cmakedefine ARROW_WITH_PCODEC` | the build switch |
 | `cpp/cmake_modules/DefineOptions.cmake` | | option `ARROW_WITH_PCODEC` (off) | the build switch |
 | `cpp/src/arrow/CMakeLists.txt` | `ARROW_UTIL_SRCS`, the util targets | `compression_pcodec.cc`; include dir `TPARQUET_CAPI_INCLUDE_DIR`, link `TPARQUET_CAPI_LIB` | the C ABI |
+| `python/pyarrow/includes/libparquet.pxd` | `enum ParquetCompression` | `ParquetCompression_PCODEC` | Cython sees only the enum values it declares |
+| `python/pyarrow/includes/libarrow.pxd` | `enum CCompressionType` | `CCompressionType_PCODEC` | as for `libparquet.pxd`, for `pa.Codec` |
+| `python/pyarrow/_parquet.pyx` | `compression_name_from_enum`, `check_compression_name`, `compression_from_name`; `ColumnChunkMetaData.compression` docstring | `'PCODEC'` entries | `pq.write_table(compression="pcodec")` and `ColumnChunkMetaData.compression == "PCODEC"` (`'UNKNOWN'` without it) |
+| `python/pyarrow/io.pxi` | `_ensure_compression` | `PCODEC` arm | `pa.Codec("pcodec")`, `pa.Codec.is_available("pcodec")` |
+| `python/pyarrow/parquet/core.py` | `_parquet_writer_arg_docs` | `'PCODEC'` in the valid compression values | the docstring of `write_table` and `ParquetWriter` |
+
+Reading needs none of the pyarrow changes: the C++ reader finds the codec. Stock pyarrow
+(without this fork) aborts the whole process on a PCODEC file
+(`terminate called ... Unsupported compression codec value: 20547`); it cannot be caught in
+Python. A program that may run on stock pyarrow checks `pa.Codec.is_available("pcodec")`
+first (stock pyarrow raises `ValueError` there; the fork returns `True`). The tests of the
+pyarrow changes are `python-tests/test_write.py` and `test_read.py` (`make -C cpp pyarrow-test`).
 
 ### Decompression call sites and the expected size
 
@@ -110,7 +137,7 @@ Upstream's own tests are not run: they need `ARROW_BUILD_TESTS` (gtest, gmock, B
 ## Mutation testing
 
 No C++ mutation tool is installable here (no `mull` or `dextool` package for Ubuntu 24.04 or on
-PyPI). `cpp/mutation/run.py` applies hand-picked mutations of the fork's changed functions
+the Python package index). `cpp/mutation/run.py` applies hand-picked mutations of the fork's changed functions
 (`cpp/mutation/mutants.json`) to `target/cpp/arrow-src` one at a time, rebuilds Arrow
 incrementally, runs the C++ tests and requires them to fail (`make -C cpp mutants`).
 

@@ -10,10 +10,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(TPARQUET_BUILD_TESTS "Build the tests and the tparquet-cpp-vectors CLI" ON)
 option(TPARQUET_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(TPARQUET_FUZZ "Build the libFuzzer targets (clang)" OFF)
-# the C stream reader of rust/cread (cargo build --release -p tparquet-cread); the tests
-# compare it with the fork, and the package exports it as tparquet::read when given
-set(TPARQUET_READ_LIB "" CACHE FILEPATH "Path of libtparquet_read.so")
-set(TPARQUET_READ_INCLUDE_DIR "" CACHE PATH "Directory of tparquet_read.h")
 set(TPARQUET_TESTDATA "${CMAKE_CURRENT_SOURCE_DIR}/../testdata" CACHE PATH "The conformance vectors")
 
 find_package(Arrow 26.0.1 EXACT REQUIRED CONFIG)
@@ -22,10 +18,6 @@ find_package(Parquet 26.0.1 EXACT REQUIRED CONFIG)
 if(TPARQUET_SANITIZE)
   add_compile_options(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer)
   add_link_options(-fsanitize=address,undefined)
-  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    # third-party headers only (see the file)
-    add_compile_options(-fsanitize-ignorelist=${CMAKE_CURRENT_SOURCE_DIR}/tests/ubsan-ignorelist.txt)
-  endif()
 endif()
 
 set(TPARQUET_WARNINGS -Wall -Wextra -Werror)
@@ -48,21 +40,6 @@ install(TARGETS tparquet EXPORT tparquetTargets
         INCLUDES DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 install(EXPORT tparquetTargets NAMESPACE tparquet:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/tparquet)
-
-set(TPARQUET_HAVE_READ OFF)
-if(TPARQUET_READ_LIB)
-  if(NOT EXISTS "${TPARQUET_READ_LIB}" OR NOT EXISTS "${TPARQUET_READ_INCLUDE_DIR}/tparquet_read.h")
-    message(FATAL_ERROR "TPARQUET_READ_LIB / TPARQUET_READ_INCLUDE_DIR do not name libtparquet_read and tparquet_read.h")
-  endif()
-  set(TPARQUET_HAVE_READ ON)
-  add_library(tparquet_read SHARED IMPORTED GLOBAL)
-  add_library(tparquet::read ALIAS tparquet_read)
-  set_target_properties(tparquet_read PROPERTIES IMPORTED_LOCATION "${TPARQUET_READ_LIB}"
-                                                 INTERFACE_INCLUDE_DIRECTORIES "${TPARQUET_READ_INCLUDE_DIR}")
-  get_filename_component(TPARQUET_READ_LIB_NAME "${TPARQUET_READ_LIB}" NAME)
-  install(FILES "${TPARQUET_READ_LIB}" DESTINATION ${CMAKE_INSTALL_LIBDIR})
-  install(FILES "${TPARQUET_READ_INCLUDE_DIR}/tparquet_read.h" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
-endif()
 
 configure_package_config_file(cmake/tparquetConfig.cmake.in
                               "${CMAKE_CURRENT_BINARY_DIR}/tparquetConfig.cmake"
@@ -91,10 +68,6 @@ if(TPARQUET_BUILD_TESTS)
   target_compile_definitions(
     tparquet-tests PRIVATE TPARQUET_TESTDATA="${TPARQUET_TESTDATA}"
                            TPARQUET_VECTORS_CLI="$<TARGET_FILE:tparquet-cpp-vectors>")
-  if(TPARQUET_HAVE_READ)
-    target_link_libraries(tparquet-tests PRIVATE tparquet::read)
-    target_compile_definitions(tparquet-tests PRIVATE TPARQUET_HAVE_READ=1)
-  endif()
   include(GoogleTest)
   gtest_discover_tests(tparquet-tests DISCOVERY_TIMEOUT 60)
 endif()

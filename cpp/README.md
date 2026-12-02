@@ -1,16 +1,11 @@
-# tparquet for C and C++
+# tparquet for C++
 
-PCODEC ([spec](../spec/FORMAT.md)) for C and C++, two ways:
-
-- **C++**: a small fork of [Apache Arrow C++](https://arrow.apache.org/docs/cpp/) 26.0.1 (Arrow
-  and Parquet) that adds the codec ([`arrow/FORK.md`](arrow/FORK.md)), and a library on top,
-  `tparquet::tparquet`: `ReadTable`, `WriteTable` and a streaming `FileWriter` with per-column
-  PCODEC and automatic codec choice. With the fork, every `parquet::arrow` and
-  `parquet::ParquetFileReader` API reads and writes PCODEC files.
-- **C**: `libtparquet_read` ([`rust/cread`](../rust/cread), header
-  [`tparquet_read.h`](../rust/cread/include/tparquet_read.h)), the Rust reader as an
-  [Arrow C stream](https://arrow.apache.org/docs/format/CStreamInterface.html). It needs no
-  Arrow C++ at all.
+PCODEC ([spec](../spec/FORMAT.md)) for C++ and pyarrow: a small fork of
+[Apache Arrow C++](https://arrow.apache.org/docs/cpp/) 26.0.1 (Arrow and Parquet) that adds the
+codec ([`arrow/FORK.md`](arrow/FORK.md)), the pyarrow wheel built from it, and a library on
+top, `tparquet::tparquet`: `ReadTable`, `WriteTable` and a streaming `FileWriter` with
+per-column PCODEC and automatic codec choice. With the fork, every `parquet::arrow` and
+`parquet::ParquetFileReader` API reads and writes PCODEC files.
 
 The codec payload itself is the Rust core, reached through the C ABI of
 [`rust/capi`](../rust/capi) ([`tparquet.h`](../rust/capi/include/tparquet.h)), which the fork
@@ -45,7 +40,7 @@ for (const auto& c : writer->codecs()) std::cout << c.path << " " << c.codec << 
   is smaller than the base codec (both with V2 pages); when no column is forced to PCODEC and
   the base codec everywhere with V1 pages is smaller in total, the file keeps the base codec.
 - **Defaults**: decimals of precision up to 18 are stored as `INT32`/`INT64` (so PCODEC can
-  compress them, and as arrow-rs writes them); the Arrow schema is stored in the footer.
+  compress them); the Arrow schema is stored in the footer.
 - The footer of a file with a PCODEC column chunk gets `parquet.pcodec.version = "1"` (the
   fork adds it, whatever writes the file).
 - `tparquet::CanonicalJsonLines(table)` gives the canonical JSON of
@@ -60,7 +55,6 @@ decompress failed: pcodec payload: ..."), which the low-level `parquet::` reader
 ```cmake
 find_package(tparquet 0.1 REQUIRED CONFIG)    # also finds the patched Arrow and Parquet
 target_link_libraries(app PRIVATE tparquet::tparquet)
-target_link_libraries(c_app PRIVATE tparquet::read)   # the C stream reader, if installed
 ```
 
 with `CMAKE_PREFIX_PATH` naming the tparquet install prefix and the patched Arrow's
@@ -69,74 +63,48 @@ with `CMAKE_PREFIX_PATH` naming the tparquet install prefix and the patched Arro
 The package requires exactly Arrow 26.0.1; it must be the fork, built with
 `ARROW_WITH_PCODEC=ON` (an upstream Arrow builds and links, but refuses PCODEC files).
 
-## C: the Arrow C stream reader
-
-```c
-#include "tparquet_read.h"
-
-struct ArrowArrayStream stream;
-const char *columns[] = {"ts", "price"};
-if (tpr_open("trades.parquet", columns, 2, 0 /* batch size: default */, &stream) != TPR_OK) {
-    char msg[256];
-    tpr_last_error(msg, sizeof msg);
-    /* ... */
-}
-/* stream.get_schema / get_next / get_last_error / release, or hand the stream to any Arrow
- * consumer: arrow::ImportRecordBatchReader, pyarrow, DuckDB, nanoarrow, ... */
-```
-
-- `tpr_open(path, columns, n_columns, batch_size, out)`: the file's rows, optionally projected
-  to top-level columns in the requested order (unknown or repeated names are
-  `TPR_ERR_ARGUMENT`); the stream's schema is the file's Arrow schema with its metadata.
-- `tpr_file_info(path, &rows, &row_groups)`, `tpr_file_schema(path, &schema)`.
-- Errors: a return code (`TPR_ERR_ARGUMENT`, `TPR_ERR_IO`, `TPR_ERR_PARQUET`, `TPR_ERR_PANIC`)
-  and `tpr_last_error` (per thread); stream callbacks return errno values (`EIO`, `EINVAL`)
-  and the stream's `get_last_error`. Pages are decoded as the stream is read, so a corrupt page
-  is an `EIO` from `get_next`. Every callback runs under `catch_unwind`: no Rust panic reaches
-  C.
-
-```sh
-cargo build --release -p tparquet-cread     # target/release/libtparquet_read.{a,so}
-cc app.c -I rust/cread/include target/release/libtparquet_read.a -lpthread -ldl -lm
-```
-
-`rust/capi` (`tparquet.h`) stays the codec-only ABI, without allocations.
-
 ## Building
 
-[`INSTALL.md`](../INSTALL.md#c) covers using the installed package from another project.
-
-Ubuntu 24.04 packages (the CI list is in `.github/workflows/cpp.yml`):
+Ubuntu 24.04 packages, tools only:
 
 ```sh
-sudo apt-get install cmake ninja-build ccache thrift-compiler libthrift-dev libzstd-dev \
-  libsnappy-dev liblz4-dev libbrotli-dev zlib1g-dev liburiparser-dev rapidjson-dev \
-  libgtest-dev libgmock-dev libboost-dev clang libclang-rt-18-dev
+sudo apt-get install cmake ninja-build ccache thrift-compiler flex bison clang libclang-rt-18-dev
+export VCPKG_ROOT=/path/to/vcpkg   # a full git clone of vcpkg, bootstrapped
 make -C cpp build     # or: make -C cpp test
 ```
 
+vcpkg's thrift port runs `flex` and `bison` from the system (on Linux it does not download
+them). Every C/C++ library (Arrow's dependencies and gtest) comes from vcpkg in manifest mode:
+`VCPKG_ROOT` must be set to a full git clone of vcpkg (not `--depth`) that contains the
+commit named by `builtin-baseline` in `cpp/vcpkg.json`, because vcpkg resolves the baseline
+and the `overrides` through its git history; the manifest is `cpp/vcpkg.json` (pinned to
+Arrow's `versions.txt` where vcpkg has the version), and the first configure installs it into
+`target/cpp/vcpkg_installed` (triplet `x64-linux-release`, static; built once, then served
+from vcpkg's binary cache).
+
 `make -C cpp build`:
 
-1. builds `libtparquet_capi.a` and `libtparquet_read` with cargo;
+1. builds `libtparquet_capi.a` with cargo;
 2. `cpp/arrow/prepare.sh` downloads `apache-arrow-26.0.1.tar.gz` from dlcdn.apache.org
    (once, into `target/cpp/dl`), checks its sha512 and applies `FORK.patch` into
    `target/cpp/arrow-src`;
-3. `cpp/arrow/deps.sh` builds xsimd 14.3.0 and simdjson 4.6.11 (Arrow 26 needs newer ones
-   than Ubuntu 24.04 has) from Debian's source tarballs into `target/cpp/deps`;
-4. `cpp/arrow/build.sh release` builds a minimal shared Arrow + Parquet (ZSTD, Snappy, LZ4,
-   Brotli, zlib; system dependencies; no compute, dataset, filesystems, etc.) into
-   `target/cpp/arrow-release/install` (about 110 build steps; re-runs only rerun ninja);
-5. builds the library, the CLI and the tests in `target/cpp/build-release`.
+3. `cpp/arrow/build.sh release` builds a minimal shared Arrow + Parquet (ZSTD, Snappy, LZ4,
+   Brotli, zlib; vcpkg dependencies linked in statically; no compute, dataset, filesystems,
+   etc.) into `target/cpp/arrow-release/install` (about 110 build steps; re-runs only rerun
+   ninja); its first configure installs the vcpkg manifest;
+4. builds the library, the CLI and the tests in `target/cpp/build-release`.
 
 | target | |
 |---|---|
 | `make -C cpp build` | everything above |
-| `make -C cpp test` | the C++ tests, then the C smoke test of `rust/cread` |
+| `make -C cpp test` | the C++ tests |
+| `make -C cpp pyarrow` / `pyarrow-venv` / `pyarrow-test` | the pyarrow wheel on the fork (into `target/cpp/wheels`), a venv with it, and its tests ([`arrow/python-tests`](arrow/python-tests)) |
 | `make -C cpp asan` | Arrow (clang, Debug, ASan, UBSan, SanitizerCoverage) and the tests, run with 200 property cases |
 | `make -C cpp fuzz-smoke` | both libFuzzer targets, `FUZZ_TIME` seconds each (default 60) |
 | `make -C cpp mutants` | the mutation check of the fork's changed functions |
 | `make -C cpp install` / `downstream` | the CMake package into `target/cpp/install`; a downstream project built against it |
 | `make -C cpp check-fork` | `scripts/check-cpp-fork.sh` |
+| `scripts/ci-pyarrow-wheel.sh` | the pyarrow wheel on the fork, from the fork check to its tests: what CI's `pyarrow` job runs (it clones vcpkg when `VCPKG_ROOT` is unset) |
 
 `JOBS` (default 3) sets the build parallelism.
 
@@ -147,22 +115,24 @@ in the Parquet thrift enum and its generated code, the footer conversions (`Load
 accepts exactly 20547 beyond the standard range), `Compression::PCODEC` and a
 `PcodecCodecOptions` in Arrow, the codec (`compression_pcodec.cc`, over `pcp_compress` and
 `pcp_decompress`) in Arrow's codec factory behind `ARROW_WITH_PCODEC`, the physical type as the
-type hint in the page writer, and the footer key. 15 files; the codec is the only new one.
+type hint in the page writer, and the footer key; in pyarrow (`python/pyarrow`, mostly Cython), the
+`PCODEC` enum values and the `"pcodec"` compression name for `pq.write_table` and `pa.Codec`.
+20 files (15 in `cpp/`, 5 in `python/pyarrow/`); the codec is the only new one.
 `scripts/check-cpp-fork.sh` checks the release's sha512, that the patch applies cleanly, that it
 touches exactly the files `FORK.md` lists, and that its generated thrift code is what the thrift
 compiler generates for the patched `parquet.thrift`.
 
 ## Testing
 
-`target/cpp/build-release/tparquet-tests` (gtest; 47 tests):
+`target/cpp/build-release/tparquet-tests` (gtest; 46 tests):
 
 | suite | |
 |---|---|
 | `Canonical` (12) | the canonical JSON writer alone: every type, escaping, base64, float bits, NaN payloads, lists and list views, slices, structs, maps, dictionaries, unsupported types |
 | `Codec` (6) | the fork's codec through `arrow::util::Codec` and `parquet::GetCodec`: every payload vector of `testdata/payloads` (valid ones bit for bit and only at their exact size, invalid ones as `IOError`s), names, levels, availability, the type hint and DECIMAL flag in the payload bytes, argument errors, random payloads |
-| `Conformance` (7) | every `testdata/files` vector through `parquet::arrow::FileReader` (whole and in batches of 100), `ReadTable`, and the C stream reader imported with `arrow::ImportRecordBatchReader`: all give exactly `expected/<name>.jsonl`, and the two readers agree; footer key, codecs, physical types and page types per column against `files/manifest.json`; other codec values are still refused |
-| `Writer` (14) | round trips of every type the vectors cover through Pcodec, Base and Auto, V1/V2/default pages, one and four row groups, read back by the fork and the Rust reader; codecs, encodings, dictionary pages, page types and the footer key per chunk; the physical type in the payload's dtype byte; levels; per-column policies; both Auto rules; empty tables; user metadata; the streaming lifecycle |
-| `Properties` (3) | random tables round trip (random types, nulls, policies, page versions, row group sizes, levels; read back by both readers); random corruption of PCODEC column chunks, and truncated files, are errors and never crashes |
+| `Conformance` (6) | every `testdata/files` vector through `parquet::arrow::FileReader` (whole and in batches of 100), `ReadTable`: all give exactly `expected/<name>.jsonl`; footer key, codecs, physical types and page types per column against `files/manifest.json`; other codec values are still refused |
+| `Writer` (14) | round trips of every type the vectors cover through Pcodec, Base and Auto, V1/V2/default pages, one and four row groups, read back by the fork; codecs, encodings, dictionary pages, page types and the footer key per chunk; the physical type in the payload's dtype byte; levels; per-column policies; both Auto rules; empty tables; user metadata; the streaming lifecycle |
+| `Properties` (3) | random tables round trip (random types, nulls, policies, page versions, row group sizes, levels); random corruption of PCODEC column chunks, and truncated files, are errors and never crashes |
 | `Cli` (5) | `tparquet-cpp-vectors check` and `write` (below) |
 
 `make -C cpp asan` runs the same suite built with clang, ASan and UBSan against the ASan build
@@ -172,7 +142,7 @@ canonical JSON of every value and Arrow's own Parquet fuzz entry point, seeded w
 files; the ASan Arrow build carries SanitizerCoverage, so Arrow and Parquet give coverage
 feedback). The Rust decoder behind both is fuzzed with coverage in `rust/core/fuzz`.
 
-### The acceptance hook
+### The vectors CLI
 
 ```sh
 target/cpp/build-release/tparquet-cpp-vectors check DIR         # "<n> vectors match", or exit 1
@@ -181,14 +151,13 @@ target/cpp/build-release/tparquet-cpp-vectors write OUT SRC...  # every SRC vect
 
 `check` reads every `DIR/files/*.parquet` with the fork and compares it with
 `DIR/expected/<name>.jsonl`; on a difference it prints
-`tparquet-cpp-vectors: <name>: line N differs from expected/<name>.jsonl` and exits 1, as
-`acceptance/cross/vectors.py` and `gen-testdata --check` do. `write` reads each vector with the
-fork, writes it with `Policy::kPcodec` and copies its expected rows.
+`tparquet-cpp-vectors: <name>: line N differs from expected/<name>.jsonl` and exits 1. `write`
+reads each vector with the fork, writes it with `Policy::kPcodec` and copies its expected rows.
 
 ### Mutation testing
 
 No C++ mutation tool can be installed on the build machines (no `mull` or `dextool` package for
-Ubuntu 24.04, Mull's package repository is not reachable, nothing on PyPI), so
+Ubuntu 24.04, Mull's package repository is not reachable, no Python package), so
 [`mutation/run.py`](mutation/run.py) is a small script-based check: it applies the hand-picked
 mutations of [`mutation/mutants.json`](mutation/mutants.json), one at a time, to the fork's
 changed functions in `target/cpp/arrow-src` (every function of the patch that is not a
@@ -197,6 +166,3 @@ to fail. Header-only changes whose mutation would rebuild all of Arrow (the enum
 class, the generated thrift code, the CMake files) are not mutated: without them nothing
 compiles or links. Result: 37 mutants, 37 caught (details in
 [`arrow/FORK.md`](arrow/FORK.md)).
-
-The C library's Rust code is mutated with `cargo mutants -p tparquet-cread` (the root
-`.cargo/mutants.toml`, no exclusion needed): 24 mutants, 15 caught, 9 unviable, none missed.

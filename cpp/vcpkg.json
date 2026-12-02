@@ -1,0 +1,36 @@
+{
+  "name": "tparquet-cpp",
+  "builtin-baseline": "8f363bdc11359ede4bc51e5eb32a2617538049c8",
+  "dependencies": [
+    "boost-cmake",
+    "boost-headers",
+    "boost-multiprecision",
+    "brotli",
+    "gtest",
+    "lz4",
+    "rapidjson",
+    "re2",
+    "simdjson",
+    "snappy",
+    "thrift",
+    "uriparser",
+    "utf8proc",
+    "xsimd",
+    "zlib",
+    "zstd"
+  ],
+  "overrides": [
+    { "name": "boost-headers", "version": "1.92.0" },
+    { "name": "boost-multiprecision", "version": "1.92.0" },
+    { "name": "brotli", "version": "1.2.1" },
+    { "name": "gtest", "version": "1.18.0" },
+    { "name": "lz4", "version": "1.10.0" },
+    { "name": "simdjson", "version": "4.6.4" },
+    { "name": "snappy", "version": "1.2.2" },
+    { "name": "thrift", "version": "0.24.0" },
+    { "name": "uriparser", "version": "1.0.2" },
+    { "name": "xsimd", "version": "14.2.0" },
+    { "name": "zlib", "version": "1.3.1" },
+    { "name": "zstd", "version": "1.5.7" }
+  ]
+}

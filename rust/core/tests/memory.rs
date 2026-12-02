@@ -193,7 +193,7 @@ fn pcodec_header_fields_cost_no_more_than_the_page() {
 }
 
 /// what a page header claims: 256 MB, so that a decoder that sizes its output by the claim
-/// shows (rust/tparquet/tests/hostile_page.rs reads pages claiming 2 GiB)
+/// shows
 const CLAIM: usize = 1 << 28;
 
 /// payloads of a few bytes that cannot produce `CLAIM` bytes, in every mode

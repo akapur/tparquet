@@ -1,5 +1,4 @@
-// tparquet-cpp-vectors, the acceptance hook: `check DIR` and `write OUT SRC...`, with the
-// contract of acceptance/cross/vectors.py and gen-testdata --check.
+// tparquet-cpp-vectors: `check DIR` and `write OUT SRC...` (cpp/tools/vectors.cc).
 #include <sys/wait.h>
 
 #include <cstdlib>
@@ -61,7 +60,7 @@ TEST(Cli, CheckAcceptsTestdata) {
 TEST(Cli, CheckRefusesATamperedRow) {
   TempDir dir;
   CopyVectors(dir.path);
-  // as acceptance/cross/run.sh tampers: the first '1' of line 2 of temporal.jsonl becomes '2'
+  // tampering: the first '1' of line 2 of temporal.jsonl becomes '2'
   EditLine(dir.path / "expected" / "temporal.jsonl", 2, [](std::string& l) { l[l.find('1')] = '2'; });
   auto r = Cli({"check", dir.path.string()});
   EXPECT_EQ(r.code, 1);

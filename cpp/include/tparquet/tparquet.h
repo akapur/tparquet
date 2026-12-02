@@ -41,7 +41,7 @@ arrow::Result<Policy> ParsePolicy(const std::string& name);
 const char* PolicyName(Policy policy);
 
 /// Arrow's default writer properties, with decimals of precision up to 18 stored as INT32 or
-/// INT64 (so that PCODEC can compress them, and as arrow-rs writes them).
+/// INT64 (so that PCODEC can compress them).
 std::shared_ptr<parquet::WriterProperties> DefaultWriterProperties();
 /// Arrow's default Arrow writer properties, storing the Arrow schema in the footer (time
 /// zones, durations, dictionaries... read back as written).

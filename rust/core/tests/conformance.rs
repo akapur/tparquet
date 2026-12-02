@@ -245,8 +245,8 @@ fn hand_made_valid_vectors_are_listed_and_marked() {
 
 #[test]
 fn the_encoder_still_writes_every_valid_vector() {
-    // the vectors were written by this encoder (gen-testdata uses compress with decimal on); a
-    // change here is an encoder change, which must be deliberate and regenerate the vectors
+    // the vectors were written by this encoder (compress with decimal on); a change here is an
+    // encoder change, which must be deliberate (testdata/README.md says what a new vector needs)
     for v in vectors().iter().filter(|v| v.get("valid") == &Json::Bool(true) && reference_encoding(v)) {
         let name = v.get("name").str();
         let opts = Options { level: v.get("level").num() as u8, hint: hint_named(v.get("hint")), decimal: true };

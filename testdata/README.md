@@ -1,23 +1,23 @@
 # Conformance vectors
 
-Every implementation of PCODEC (Rust, Go, Python, DuckDB) reads these files and must produce
-exactly the expected rows, and decodes the payload vectors exactly as listed. They are written
-by a deterministic generator:
+Every implementation of PCODEC reads these files and must produce exactly the expected rows,
+and decodes the payload vectors exactly as listed. `rust/core` checks the payloads; the C++
+tests (`cpp/tests`) and the pyarrow tests (`cpp/arrow/python-tests`) check the files and the
+payloads.
 
-```
-cargo run -p tparquet --bin gen-testdata            # rewrites testdata/{files,expected,payloads}
-cargo run -p tparquet --bin gen-testdata -- --out DIR
-```
-
-CI regenerates them and fails if any byte differs (`make testdata-check`). Do not edit them by
-hand; change the generator (`rust/tparquet/src/bin/gen-testdata/`) and regenerate.
+The vectors are frozen. They were written by a deterministic Rust generator (`gen-testdata`, in
+`rust/tparquet`) that was removed with the Rust Parquet writer; it is in git history up to
+commit `4fa0254`. Nothing regenerates them now, so CI no longer proves that they match a
+generator. To add a vector, add its files and its manifest entry by hand;
+`tparquet-cpp-vectors write OUT testdata` rewrites every file vector through the C++ writer,
+and `tparquet-cpp-vectors check DIR` compares a directory's files with its expected rows.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `files/<name>.parquet` | a Parquet file |
-| `files/manifest.json` | per file: description, rows, row groups, the `parquet.pcodec.version` footer value (or `null`), the footer's key-value pairs but `ARROW:schema` (`null` for a key without a value), and per leaf column its physical type, codecs, page counts per page type and PCODEC pages per payload mode (as `tparquet inspect --json` reports them; see below) |
+| `files/manifest.json` | per file: description, rows, row groups, the `parquet.pcodec.version` footer value (or `null`), the footer's key-value pairs but `ARROW:schema` (`null` for a key without a value), and per leaf column its physical type, codecs, page counts per page type and PCODEC pages per payload mode (see below) |
 | `expected/<name>.jsonl` | the file's rows in canonical JSON (below) |
 | `payloads/<name>.bin` | a PCODEC page payload (spec section 4) |
 | `payloads/<name>.out` | for a valid payload, the bytes it decodes to |
@@ -33,7 +33,7 @@ those a checker re-encodes `decoded` with, which gives another payload.
 ### Payload modes in the file manifest
 
 The `modes` of a column count its PCODEC pages by the mode byte of their payload: `RAW`,
-`PCO`, `DECIMAL` and `ZSTD`. Two more labels are `tparquet inspect`'s, not payload modes:
+`PCO`, `DECIMAL` and `ZSTD`. Two more labels are not payload modes:
 `UNCOMPRESSED` is a `DATA_PAGE_V2` page stored with `is_compressed = false` (no payload at
 all), and `EMPTY` is a page whose expected size is 0 (a V2 page whose values are all null): it
 has a payload, but readers built on arrow-rs never decode it (spec section 3).
@@ -58,8 +58,7 @@ headers, bloom filters and sorting columns (`statistics`); pages whose values ar
 (`EMPTY`) and an empty dictionary page (`all_null_pages`); and the caller's key-value pairs next
 to `parquet.pcodec.version` (`key_value_metadata`).
 
-A Parquet reader that does not know PCODEC must fail on every file but `standard_control`
-(`acceptance/rust-upstream` checks this for the upstream Rust `parquet` crate).
+A Parquet reader that does not know PCODEC must fail on every file but `standard_control`.
 
 ## Canonical JSON
 
@@ -97,5 +96,4 @@ empty `.jsonl`. Each line is one JSON object, written compactly: no whitespace o
   names, in stored order.
 - Dictionary-encoded values are written as their decoded value.
 
-Two rows are equal exactly when their canonical JSON lines are equal byte for byte, which is
-how `tparquet verify` compares files.
+Two rows are equal exactly when their canonical JSON lines are equal byte for byte.

@@ -1,12 +1,12 @@
-// tparquet-cpp-vectors: the C++ side of the cross-language acceptance (acceptance/cross).
+// tparquet-cpp-vectors: checks and rewrites conformance vectors (testdata/README.md).
 //
 //   tparquet-cpp-vectors check DIR        read every DIR/files/*.parquet with the fork and
 //                                         compare it with DIR/expected/<name>.jsonl
 //   tparquet-cpp-vectors write OUT SRC... rewrite every vector of each SRC through the C++
 //                                         writer (policy pcodec), copying the expected rows
 //
-// `check` prints "<n> vectors match", or names the first differing line and exits 1, as
-// acceptance/cross/vectors.py and gen-testdata --check do. Usage errors exit 2.
+// `check` prints "<n> vectors match", or names the first differing line and exits 1. Usage
+// errors exit 2.
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
